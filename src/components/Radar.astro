@@ -1,0 +1,163 @@
+---
+import { idFor, nice, niceStamp, type Novetat, type Town } from '../lib/catalog';
+import Icon from './Icon.astro';
+
+interface Props {
+  town: Town;
+  items?: Novetat[];
+  compact?: boolean;
+  filterable?: boolean;
+}
+
+const { town, items = town.radar.items, compact = false, filterable = false } = Astro.props;
+const shown = compact ? items.slice(0, 6) : items;
+const sources = [...new Set(shown.map((i) => i.source))];
+const sections = [...new Set(shown.map((i) => i.section))].sort((a, b) =>
+  a.localeCompare(b, 'ca'),
+);
+const badgeClass = (s: string) =>
+  s === 'e-Tauler' ? 'etauler' : s === 'BOPB' ? 'bopb' : 'ajuntament';
+---
+
+{shown.length > 0 && (
+  <div data-radar={filterable ? 'true' : undefined}>
+    {town.radar.updated && !compact && (
+      <p class="stamp">
+        Darrera comprovació automàtica: {niceStamp(town.radar.updated, town.timezone)}
+      </p>
+    )}
+    {filterable && sources.length > 1 && (
+      <div class="filters" role="group" aria-label="Filtra per font oficial">
+        <button type="button" class="on" data-source="" aria-pressed="true">
+          Totes les fonts ({shown.length})
+        </button>
+        {sources.map((src) => (
+          <button type="button" data-source={src} aria-pressed="false">
+            {src}
+          </button>
+        ))}
+      </div>
+    )}
+    {filterable && sections.length > 1 && (
+      <div class="filters" role="group" aria-label="Filtra per secció">
+        <button type="button" class="on" data-section="" aria-pressed="true">
+          Totes les seccions
+        </button>
+        {sections.map((sec) => (
+          <button type="button" data-section={sec} aria-pressed="false">
+            {sec}
+          </button>
+        ))}
+      </div>
+    )}
+    {filterable && (
+      <p class="count-note" data-count aria-live="polite">
+        {shown.length} documents oficials recents
+      </p>
+    )}
+    <div class:list={[{ 'radar-grid': compact }]}>
+      {shown.map((item) => (
+        <article
+          class="radar-item"
+          data-source={item.source}
+          data-section={item.section}
+        >
+          <div class="radar-meta">
+            <span class:list={['badge', badgeClass(item.source)]}>{item.source}</span>
+            <small>{item.section}</small>
+            <span>·</span>
+            <time datetime={item.published}>{nice(item.published)}</time>
+            {item.expires && (
+              <>
+                <span>·</span>
+                <span>Fins al {nice(item.expires)}</span>
+              </>
+            )}
+          </div>
+          <a class="radar-title" href={item.sourceUrl} rel="noopener noreferrer">
+            <span>{item.title}</span>
+            <Icon name="ext" size={15} />
+          </a>
+          {item.note && <p class="radar-note">{item.note}</p>}
+          {item.topic && (
+            <div class="radar-links">
+              <a href={town.base + 'temes/' + idFor(item.topic) + '/'}>
+                Dossier · {item.topic}
+              </a>
+            </div>
+          )}
+        </article>
+      ))}
+    </div>
+    {filterable && (
+      <p class="empty" data-empty hidden>
+        Cap document oficial coincideix amb aquesta selecció.
+      </p>
+    )}
+  </div>
+)}
+{filterable && (
+  <script>
+    for (const root of document.querySelectorAll<HTMLElement>('[data-radar="true"]')) {
+      const rows = Array.from(root.querySelectorAll<HTMLElement>('.radar-item'));
+      const srcBtns = root.querySelectorAll<HTMLButtonElement>('button[data-source]');
+      const secBtns = root.querySelectorAll<HTMLButtonElement>('button[data-section]');
+      const countEl = root.querySelector<HTMLElement>('[data-count]');
+      const emptyEl = root.querySelector<HTMLElement>('[data-empty]');
+      const params = new URLSearchParams(location.search);
+      let activeSource = params.get('font') || '';
+      let activeSection = params.get('seccio') || '';
+
+      function apply() {
+        let visible = 0;
+        for (const row of rows) {
+          const okSource = !activeSource || row.dataset.source === activeSource;
+          const okSection = !activeSection || row.dataset.section === activeSection;
+          const show = okSource && okSection;
+          row.hidden = !show;
+          if (show) visible++;
+        }
+        srcBtns.forEach((b) => {
+          const on = b.dataset.source === activeSource;
+          b.classList.toggle('on', on);
+          b.setAttribute('aria-pressed', String(on));
+        });
+        secBtns.forEach((b) => {
+          const on = b.dataset.section === activeSection;
+          b.classList.toggle('on', on);
+          b.setAttribute('aria-pressed', String(on));
+        });
+        if (countEl) {
+          countEl.textContent =
+            visible === 1 ? '1 document oficial' : `${visible} documents oficials`;
+        }
+        if (emptyEl) emptyEl.hidden = visible > 0;
+      }
+
+      function syncUrl() {
+        const next = new URL(location.href);
+        if (activeSource) next.searchParams.set('font', activeSource);
+        else next.searchParams.delete('font');
+        if (activeSection) next.searchParams.set('seccio', activeSection);
+        else next.searchParams.delete('seccio');
+        history.replaceState(null, '', next);
+      }
+
+      srcBtns.forEach((b) => {
+        b.onclick = () => {
+          activeSource = b.dataset.source || '';
+          syncUrl();
+          apply();
+        };
+      });
+      secBtns.forEach((b) => {
+        b.onclick = () => {
+          activeSection = b.dataset.section || '';
+          syncUrl();
+          apply();
+        };
+      });
+      apply();
+    }
+  </script>
+)}

@@ -1,12 +1,27 @@
+import json
 from datetime import UTC, datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from pipeline.backup import snapshot
-from pipeline.collect import article_html, collect, extract_pdf, feed, link, record
-from pipeline.editor import Note, enrich, newsletter, report, reserve
+from pipeline.collect import (
+    article_html,
+    collect,
+    extract_pdf,
+    feed,
+    link,
+    parse_bopb_search,
+    parse_etauler_rss,
+    record,
+    save_meta,
+)
+from pipeline.editor import Note, enrich, newsletter, parse_ai_payload, report, reserve
+from pipeline.publish import build_novetats, publish
 from pipeline.store import ROOT, Local, migrate, town_dir
+from pipeline.taxonomy import classify, clean_title, is_public
 
 BASE = "https://vila.example/"
 NOW = datetime(2026, 12, 17, 18, tzinfo=UTC)
@@ -49,6 +64,34 @@ class PipelineTests(TestCase):
             town_dir("../secret")
         with self.assertRaises(ValueError):
             article_html(b"<script></script>", BASE)
+
+    def test_latin1_html_decoding(self):
+        latin1 = "<main><h1>Ordenança d'obres</h1><p>Text en codificació antiga amb accents i ç.</p></main>".encode(
+            "latin-1"
+        )
+        title, text, _ = article_html(latin1, BASE)
+        self.assertIn("Ordenan", title)
+        self.assertIn("codificaci", text)
+
+    def test_multipage_image_pdf_ocr_preserves_page_count(self):
+        ocr_pages = []
+
+        def fake_run(cmd, **kwargs):
+            class Res:
+                stdout = b""
+
+            if cmd[0] == "pdftotext":
+                Res.stdout = b"\f\f\f"
+            elif cmd[0] == "pdftoppm":
+                ocr_pages.append(cmd[cmd.index("-f") + 1])
+            elif cmd[0] == "tesseract":
+                Res.stdout = ("Contingut escanejat de la pàgina " + "x" * 90).encode()
+            return Res()
+
+        with patch("pipeline.collect.subprocess.run", side_effect=fake_run):
+            text = extract_pdf(b"%PDF-1.7\nbody", ocr=True)
+        self.assertEqual(ocr_pages, ["1", "2", "3"])
+        self.assertIn("[p. 3]", text)
 
     def test_deduplication_changed_pdf_and_town_isolation(self):
         with patch("pipeline.collect.extract_pdf", return_value="pressupost inicial") as pdf:
@@ -108,6 +151,165 @@ class PipelineTests(TestCase):
         self.assertEqual(enrich(self.db, "cardedeu", lambda _: note(row)), 1)
         self.assertEqual(enrich(self.db, "cardedeu", lambda _: note(row)), 0)
         self.assertIn("Resum provisional", report(self.db, "cardedeu", "2026-12"))
+
+    def test_workers_ai_qwen3_response_parser(self):
+        payload = {
+            "result": {
+                "choices": [
+                    {
+                        "message": {
+                            "content": '<think>raonament intern</think>\n{"title":"Aprovació POUM","summary":"El ple aprova el programa.","evidence":"programa de participació","verify":"Confirmar data tallers"}'
+                        }
+                    }
+                ]
+            }
+        }
+        note = parse_ai_payload(payload)
+        self.assertEqual(note.title, "Aprovació POUM")
+        legacy = {
+            "result": {
+                "response": {
+                    "title": "Nota",
+                    "summary": "Resum breu",
+                    "evidence": "text exacte verificat",
+                    "verify": "Revisar PDF",
+                }
+            }
+        }
+        self.assertEqual(parse_ai_payload(legacy).title, "Nota")
+
+    def test_etauler_and_bopb_collectors(self):
+        et_rss = b"""<rss><channel><item>
+          <title>ORDENANCA DE RESIDUS.</title>
+          <link>https://tauler.seu-e.cat/detall?idEns=804620002&amp;idEdicte=ANU1</link>
+          <pubDate>Thu, 10 Dec 2026 23:00:00 GMT</pubDate>
+        </item></channel></rss>"""
+        et_json = json.dumps(
+            {
+                "titol": "ORDENANÇA DE GESTIÓ DELS RESIDUS MUNICIPALS DE CARDEDEU.",
+                "descripcio": "Exposició pública",
+                "data_publicacio": "11/12/2026",
+                "data_retirada": "27/01/2027",
+                "classificacions": [{"concepte": "Matèria", "categoria": "Medi ambient"}],
+            }
+        ).encode()
+        bopb_html = """
+        <div class="card-body">
+          <h3><a href="/anunci/4024848/poum-cardedeu">Ajuntament de Cardedeu</a></h3>
+          <p>Aprovació del programa de participació ciutadana de l'Avanç del POUM.</p>
+          <ul><li><span>Registre</span> : 202610192045</li><li><span>Data de publicació</span> : 11/12/2026</li></ul>
+        </div>
+        <div class="card-body">
+          <h3><a href="/anunci/9999999/altre">Ajuntament de Vilanova</a></h3>
+          <p>Subvencions diverses.</p>
+          <ul><li><span>Registre</span> : 202610199999</li><li><span>Data de publicació</span> : 11/12/2026</li></ul>
+        </div>
+        """.encode()
+        parsed_et = parse_etauler_rss(
+            et_rss, "https://tauler.seu-e.cat/api/rss?ens=804620002", ZoneInfo("Europe/Madrid")
+        )
+        self.assertEqual(parsed_et[0]["id"], "ANU1")
+        parsed_bopb = parse_bopb_search(
+            bopb_html, "https://bop.diba.cat/resultats-cerca", "Cardedeu"
+        )
+        self.assertEqual(len(parsed_bopb), 1)
+        self.assertEqual(parsed_bopb[0]["published"], "2026-12-11")
+
+        multi_cfg = {
+            "name": "Cardedeu",
+            "timezone": "Europe/Madrid",
+            "manual": [],
+            "feeds": [
+                {
+                    "kind": "etauler",
+                    "url": "https://tauler.seu-e.cat/api/rss?ens=804620002",
+                    "ens": "804620002",
+                    "source": "e-Tauler",
+                },
+                {
+                    "kind": "bopb",
+                    "url": "https://bop.diba.cat/resultats-cerca",
+                    "query": "Cardedeu",
+                    "source": "BOPB",
+                },
+            ],
+        }
+
+        def fake_fetch(url):
+            if "api/rss" in url:
+                return et_rss
+            if "api/edictes/ANU1" in url:
+                return et_json
+            if "bop.diba.cat" in url:
+                return bopb_html
+            raise KeyError(url)
+
+        res = collect(self.db, "cardedeu", fake_fetch, settings=multi_cfg, now=NOW)
+        self.assertEqual(res["errors"], {})
+        self.assertEqual(res["changes"], 2)
+        items = build_novetats(self.db, "cardedeu", now=NOW)
+        self.assertEqual(len(items), 2)
+        by_source = {it["source"]: it for it in items}
+        self.assertEqual(by_source["e-Tauler"]["expires"], "2027-01-27")
+        self.assertEqual(by_source["e-Tauler"]["topic"], "Gestió dels residus")
+        self.assertEqual(by_source["BOPB"]["topic"], "El nou POUM")
+
+    def test_taxonomy_and_privacy_filter(self):
+        self.assertEqual(
+            clean_title("PLA D'EDUCACIÓ DEL POUM DE CARDEDEU."),
+            "Pla d’educació del POUM de Cardedeu",
+        )
+        self.assertFalse(is_public("LLISTA PROVISIONAL DE PERSONES ADMESES I EXCLOSES"))
+        self.assertFalse(is_public("Canvi de titularitat del nínxol 14 del cementiri"))
+        self.assertTrue(is_public("Ordenança de gestió dels residus municipals"))
+        routed = classify(
+            "Aprovació del programa de participació del POUM",
+            existing_topics=("El nou POUM", "Gestió dels residus"),
+        )
+        self.assertEqual(routed["section"], "Urbanisme")
+        self.assertEqual(routed["topic"], "El nou POUM")
+
+    def test_publish_is_idempotent(self):
+        save_meta(self.db, "cardedeu", "https://www.cardedeu.cat/a", "Ajuntament", "noticia")
+        record(
+            self.db,
+            "cardedeu",
+            "https://www.cardedeu.cat/a",
+            "Aprovació del pressupost 2027",
+            "El Ple debat el pressupost municipal per a 2027.",
+            "2026-12-16",
+            NOW.isoformat(),
+        )
+        with TemporaryDirectory() as tmp:
+            tdir = Path(tmp) / "cardedeu"
+            (tdir / "edicions").mkdir(parents=True)
+            (tdir / "municipi.json").write_text(
+                json.dumps(
+                    {
+                        "name": "Cardedeu",
+                        "region": "Vallès",
+                        "timezone": "Europe/Madrid",
+                        "feeds": [],
+                        "manual": [],
+                    }
+                )
+            )
+            with (
+                patch("pipeline.store.town_dir", return_value=tdir),
+                patch("pipeline.editor.town_dir", return_value=tdir),
+                patch("pipeline.publish.town_dir", return_value=tdir),
+            ):
+                changed1, count1 = publish(self.db, "cardedeu", now=NOW)
+                first_text = (tdir / "novetats.json").read_text()
+                changed2, count2 = publish(
+                    self.db, "cardedeu", now=datetime(2026, 12, 18, 8, tzinfo=UTC)
+                )
+                second_text = (tdir / "novetats.json").read_text()
+        self.assertTrue(changed1)
+        self.assertFalse(changed2)
+        self.assertEqual(count1, 1)
+        self.assertEqual(count2, 1)
+        self.assertEqual(first_text, second_text)
 
     def test_full_archive_restored(self):
         target = Local(":memory:")

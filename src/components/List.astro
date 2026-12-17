@@ -1,11 +1,15 @@
 ---
 import { nice, type Article, type Town } from '../lib/catalog';
 import Icon from './Icon.astro';
+
 interface Props {
   town: Town;
   items: Article[];
+  heading?: 'h2' | 'h3';
 }
-const { town, items } = Astro.props;
+
+const { town, items, heading = 'h3' } = Astro.props;
+const Tag = heading;
 ---
 
 {items.map((item) => (
@@ -14,7 +18,7 @@ const { town, items } = Astro.props;
       <small>
         {item.section} · {nice(item.date)}
       </small>
-      <h3>{item.title}</h3>
+      <Tag>{item.title}</Tag>
       <p>{item.summary}</p>
     </div>
     <Icon name="arrow" size={22} />

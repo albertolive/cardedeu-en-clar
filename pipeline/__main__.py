@@ -6,12 +6,15 @@ from zoneinfo import ZoneInfo
 
 from .collect import Web, collect
 from .editor import enrich, newsletter, report, write
+from .publish import publish
 from .store import config, connect
 
 
 def main():
     parser = argparse.ArgumentParser(description="En clar · eines de redacció")
-    parser.add_argument("action", choices=["collect", "draft", "email", "enrich", "status"])
+    parser.add_argument(
+        "action", choices=["collect", "draft", "email", "enrich", "publish", "status"]
+    )
     parser.add_argument("town")
     parser.add_argument("--month")
     parser.add_argument("--ocr", action="store_true")
@@ -42,6 +45,13 @@ def main():
             )
             if result["errors"]:
                 raise SystemExit(2)
+        elif args.action == "publish":
+            changed, count = publish(db, town)
+            print(
+                count,
+                "novetats públiques",
+                "(actualitzat)" if changed else "(sense canvis)",
+            )
         elif args.action == "draft":
             candidates = []
             write(town, month + ".md", report(db, town, month, candidates))

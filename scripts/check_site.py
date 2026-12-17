@@ -1,6 +1,8 @@
-"""Offline regression test of generated HTML, JSON and local links."""
+"""Offline regression test of generated HTML, SEO, accessibility, JSON and local links."""
 
+import itertools
 import json
+import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -8,12 +10,28 @@ from bs4 import BeautifulSoup
 from defusedxml.ElementTree import parse
 
 root = Path("dist")
-pages = list(root.rglob("*.html"))
-assert pages and (root / "index.html").exists()
+pages = sorted(root.rglob("*.html"))
+assert pages and (root / "index.html").exists(), "Falta dist/index.html"
+assert (root / "robots.txt").is_file(), "Falta dist/robots.txt"
+assert (root / "sitemap.xml").is_file(), "Falta dist/sitemap.xml"
+assert (root / "_headers").is_file(), "Falta dist/_headers"
+
 for file in pages:
     soup = BeautifulSoup(file.read_text(), "html.parser")
-    assert soup.find("html", lang="ca") and soup.title, file
+    assert soup.find("html", lang="ca") and soup.title and soup.title.string, file
+    desc = soup.find("meta", attrs={"name": "description"})
+    assert desc and desc.get("content", "").strip(), (file, "falta meta description")
+    viewport = soup.find("meta", attrs={"name": "viewport"})
+    assert viewport and "initial-scale=1" in viewport.get("content", ""), (file, "viewport incomplet")
     assert len(soup.select("h1")) == 1, file
+
+    levels = [int(h.name[1]) for h in soup.find_all(re.compile(r"^h[1-6]$"))]
+    for prev, curr in itertools.pairwise(levels):
+        assert curr <= prev + 1, (file, f"salt de capçalera h{prev}->h{curr}")
+
+    for img in soup.select("img"):
+        assert img.get("width") and img.get("height"), (file, "img sense width/height", img.get("src"))
+
     for node in soup.select("a[href], img[src], link[href], script[src]"):
         path = node.get("href") or node["src"]
         if path.startswith("#"):
@@ -23,9 +41,24 @@ for file in pages:
             assert (asset / "index.html" if asset.is_dir() else asset).is_file(), (file, path)
         else:
             assert path.startswith("https://"), (file, path)
+            if node.name == "a":
+                rel = " ".join(node.get("rel") or [])
+                assert "noopener" in rel, (file, "enllaç extern sense rel=noopener", path)
+
 for file in root.glob("*/cerca.json"):
-    for result in json.loads(file.read_text()):
-        assert (root / result["url"].lstrip("/") / "index.html").exists()
+    entries = json.loads(file.read_text())
+    assert entries, (file, "índex de cerca buit")
+    for result in entries:
+        href = result["url"]
+        if href.startswith("/"):
+            assert (root / href.lstrip("/") / "index.html").exists(), (file, href)
+        else:
+            assert href.startswith("https://"), (file, href)
+
 for file in root.glob("*/rss.xml"):
-    assert parse(file).find("./channel/item") is not None
-print(f"{len(pages)} pàgines revisades")
+    assert parse(file).find("./channel/item") is not None, file
+
+sitemap = parse(root / "sitemap.xml")
+assert sitemap.getroot().tag.endswith("urlset"), "sitemap.xml invàlid"
+
+print(f"{len(pages)} pàgines revisades (HTML, SEO, capçaleres, enllaços, imatges, RSS i sitemap)")

@@ -1,12 +1,15 @@
 ---
-import { month, type Town } from '../lib/catalog';
+import { month, niceStamp, type Town } from '../lib/catalog';
 import Art from './Art.astro';
 import Dates from './Dates.astro';
 import List from './List.astro';
+import Radar from './Radar.astro';
 import Icon from './Icon.astro';
+
 interface Props {
   town: Town;
 }
+
 const { town } = Astro.props;
 const issue = town.editions[0];
 const [lead, ...rest] = issue.articles;
@@ -28,17 +31,19 @@ const link = town.base + 'edicions/' + issue.key + '/';
   )}
 </div>
 <div class="front">
-  <a href={town.base + 'articles/' + lead.key + '/'} class="lead">
+  <article class="lead">
     <Art art={lead.art} large />
     <small>
       {lead.section} <span>El tema del mes</span>
     </small>
-    <h1>{lead.title}</h1>
+    <h1>
+      <a href={town.base + 'articles/' + lead.key + '/'}>{lead.title}</a>
+    </h1>
     <p>{lead.summary}</p>
-    <span class="more">
+    <span class="more" aria-hidden="true">
       Llegeix l’article <Icon name="arrow" />
     </span>
-  </a>
+  </article>
   <aside>
     <h2>
       <Icon name="calendar" size={26} /> Dates clau
@@ -57,14 +62,33 @@ const link = town.base + 'edicions/' + issue.key + '/';
 </div>
 <div class="cards">
   {rest.slice(0, 3).map((item) => (
-    <a href={town.base + 'articles/' + item.key + '/'}>
+    <article class="card">
       <Art art={item.art} />
       <small>{item.section}</small>
-      <h3>{item.title}</h3>
+      <h3>
+        <a href={town.base + 'articles/' + item.key + '/'}>{item.title}</a>
+      </h3>
       <p>{item.summary}</p>
-    </a>
+    </article>
   ))}
 </div>
 <div class="all">
   <List town={town} items={rest.slice(3)} />
 </div>
+{town.radar.items.length > 0 && (
+  <>
+    <div class="subhead">
+      <h2>Darrers moviments oficials</h2>
+      <a href={town.base + 'actualitat/'} class="more">
+        Tota l’actualitat ({town.radar.items.length}) <Icon name="arrow" />
+      </a>
+    </div>
+    {town.radar.updated && (
+      <p class="stamp">
+        Seguiment automàtic de l’Ajuntament, l’e-Tauler i el BOPB · Actualitzat:{' '}
+        {niceStamp(town.radar.updated, town.timezone)}
+      </p>
+    )}
+    <Radar town={town} compact />
+  </>
+)}

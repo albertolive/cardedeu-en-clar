@@ -2,11 +2,13 @@
 import { idFor, nice, type Article, type Town } from '../lib/catalog';
 import Art from './Art.astro';
 import Icon from './Icon.astro';
+
 interface Props {
   town: Town;
   item: Article;
   full?: boolean;
 }
+
 const { town, item, full } = Astro.props;
 const Heading = full ? 'h1' : 'h2';
 ---
@@ -28,7 +30,7 @@ const Heading = full ? 'h1' : 'h2';
   <div class="sources">
     <strong>Fonts i documents</strong>
     {item.sources.map((s) => (
-      <a href={s.url}>
+      <a href={s.url} rel="noopener noreferrer">
         {s.label}
         <Icon size={14} name="ext" />
       </a>

@@ -1,11 +1,38 @@
-<!doctype html>
-<html lang="ca">
-  <head>
-    <title>Pàgina no trobada</title>
-    <meta charset="utf-8" />
-  </head>
-  <body>
+---
+import { main } from '../lib/catalog';
+import Paper from '../layouts/Paper.astro';
+import Icon from '../components/Icon.astro';
+
+const town = main;
+const brand = town.name + ' en clar';
+---
+
+<Paper
+  town={town}
+  path="404"
+  title={`Pàgina no trobada · ${brand}`}
+  description={`No hem trobat la pàgina que cercaves a ${brand}. Torna a la portada o consulta l’actualitat oficial i l’hemeroteca.`}
+  noindex
+>
+  <div class="inner">
     <h1>Pàgina no trobada</h1>
-    <a href="/">Torna a la portada</a>
-  </body>
-</html>
+    <p class="intro">
+      L’enllaç que has seguit pot haver canviat o no existir. Pots tornar a la portada o fer servir
+      el cercador.
+    </p>
+    <div class="actions">
+      <a class="btn" href="/">
+        Torna a la portada <Icon name="arrow" />
+      </a>
+      <a class="more" href={town.base + 'actualitat/'}>
+        Actualitat oficial <Icon name="arrow" />
+      </a>
+      <a class="more" href={town.base + 'terminis/'}>
+        Terminis <Icon name="arrow" />
+      </a>
+      <a class="more" href={town.base + 'edicions/'}>
+        Hemeroteca <Icon name="arrow" />
+      </a>
+    </div>
+  </div>
+</Paper>

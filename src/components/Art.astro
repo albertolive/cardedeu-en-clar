@@ -1,19 +1,46 @@
 ---
 import { getImage } from 'astro:assets';
 import vila from '../art/vila.png';
-import temes from '../art/temes.png';
+import parc from '../art/parc.png';
+import escola from '../art/escola.png';
+import diners from '../art/diners.png';
 import type { Article } from '../lib/catalog';
+
 interface Props {
   art: Article['art'];
   large?: boolean;
 }
-const { art, large } = Astro.props;
-const panorama = art === 'vila';
-const image = art && (await getImage({ src: panorama ? vila : temes, format: 'webp', quality: 86 }));
+
+const sources = { vila, parc, escola, diners } as const;
+const { art, large = false } = Astro.props;
+const src = art ? sources[art] : null;
+const isVila = art === 'vila';
+const image =
+  src &&
+  (await getImage({
+    src,
+    format: 'webp',
+    quality: 80,
+    width: large ? (isVila ? 1120 : 508) : isVila ? 760 : 508,
+    widths: large ? (isVila ? [560, 840, 1120] : [360, 508]) : isVila ? [480, 760] : [360, 508],
+  }));
+const sizes = large
+  ? '(max-width: 720px) 92vw, (max-width: 1180px) 62vw, 760px'
+  : '(max-width: 720px) 92vw, 370px';
 ---
 
 {image && (
   <div class:list={['art', art, { large }]}>
-    <img src={image.src} alt="" decoding="async" loading={large ? 'eager' : 'lazy'} />
+    <img
+      src={image.src}
+      srcset={image.srcSet.attribute}
+      sizes={sizes}
+      width={image.attributes.width}
+      height={image.attributes.height}
+      alt=""
+      decoding="async"
+      loading={large ? 'eager' : 'lazy'}
+      fetchpriority={large ? 'high' : undefined}
+    />
   </div>
 )}

@@ -1,0 +1,84 @@
+name: Actualització diària
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+    inputs:
+      town:
+        description: "Identificador del municipi"
+        required: false
+        default: "cardedeu"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ASTRO_TELEMETRY_DISABLED: "1"
+      TOWN: ${{ github.event.inputs.town || vars.TOWN || 'cardedeu' }}
+      SITE_URL: ${{ vars.SITE_URL }}
+      STORAGE: ${{ secrets.D1_TOKEN != '' && vars.D1_DATABASE_ID != '' && 'd1' || 'sqlite' }}
+      CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+      D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
+      D1_TOKEN: ${{ secrets.D1_TOKEN }}
+      AI_TOKEN: ${{ secrets.AI_TOKEN }}
+      ENABLE_AI: ${{ vars.ENABLE_AI || 'no' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+      - run: sudo apt-get update -qq && sudo apt-get install -y poppler-utils tesseract-ocr tesseract-ocr-cat
+      - run: npm ci && uv sync --frozen
+      - name: Recull fonts oficials
+        run: |
+          set +e
+          uv run --frozen python -m pipeline collect "$TOWN" --ocr
+          code=$?
+          set -e
+          if [ "$code" -eq 2 ]; then
+            echo "::warning::Cobertura parcial en la recollida de $TOWN. Es publiquen les fonts vàlides."
+          elif [ "$code" -ne 0 ]; then
+            exit "$code"
+          fi
+      - name: Enriquiment IA opcional
+        if: env.ENABLE_AI == 'yes' && env.AI_TOKEN != '' && env.CF_ACCOUNT_ID != ''
+        run: uv run --frozen python -m pipeline enrich "$TOWN" || echo "::warning::Enriquiment parcial amb IA."
+      - name: Publica novetats oficials
+        run: uv run --frozen python -m pipeline publish "$TOWN"
+      - name: Valida la compilació abans de desar
+        run: |
+          npm run check
+          npm run build
+          uv run --frozen python scripts/check_site.py
+      - name: Desa els canvis si hi ha novetats
+        run: |
+          if git diff --quiet -- "municipis/$TOWN/novetats.json"; then
+            echo "Cap novetat nova per publicar."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "municipis/$TOWN/novetats.json"
+          git commit -m "chore(sync): actualitza novetats oficials de $TOWN"
+          pushed=0
+          for _ in 1 2 3; do
+            if git pull --rebase --autostash origin main && git push origin HEAD:main; then
+              pushed=1
+              break
+            fi
+            sleep 5
+          done
+          test "$pushed" -eq 1

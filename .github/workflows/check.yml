@@ -14,13 +14,15 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: "24"
+          cache: npm
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: "3.12"
       - uses: astral-sh/setup-uv@v6
       - run: sudo apt-get update -qq && sudo apt-get install -y poppler-utils
       - run: npm ci && uv sync --frozen
+      - run: uv run --frozen ruff check pipeline tests scripts
       - run: npm run check && npm test
       - run: uv run --frozen python scripts/test_town.py
       - run: npm run build

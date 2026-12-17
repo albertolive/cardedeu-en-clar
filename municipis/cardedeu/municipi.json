@@ -7,54 +7,68 @@
     {
       "label": "Notícies",
       "url": "https://www.cardedeu.cat/rss/11",
-      "kind": "rss"
+      "kind": "rss",
+      "source": "Ajuntament"
     },
     {
       "label": "Avisos",
       "url": "https://www.cardedeu.cat/rss/13",
-      "kind": "rss"
+      "kind": "rss",
+      "source": "Ajuntament"
     },
     {
       "label": "Publicacions",
       "url": "https://www.cardedeu.cat/rss/14",
-      "kind": "rss"
+      "kind": "rss",
+      "source": "Ajuntament"
     },
     {
       "label": "Participació del POUM",
       "url": "https://www.cardedeu.cat/temes/planejament-i-gestio-urbanistica/poum-en-tramit/noticies-calendari-i-participacio-ciutadana",
-      "kind": "page"
+      "kind": "page",
+      "source": "Ajuntament"
     },
     {
       "label": "Ordenances fiscals",
       "url": "https://www.cardedeu.cat/ajuntament/1861-informacio-municipal/normativa-ordenances-i-reglaments/ordenances-fiscals",
-      "kind": "page"
+      "kind": "page",
+      "source": "Ajuntament"
     },
     {
       "label": "Ordenances municipals",
       "url": "https://www.cardedeu.cat/ajuntament/1861-informacio-municipal/normativa-ordenances-i-reglaments/ordenances-municipals",
-      "kind": "page"
+      "kind": "page",
+      "source": "Ajuntament"
+    },
+    {
+      "label": "Actes del Ple de 2026",
+      "url": "https://www.cardedeu.cat/ajuntament/ple-municipal/actes-del-ple/actes-del-ple-2026",
+      "kind": "page",
+      "source": "Ajuntament"
+    },
+    {
+      "label": "Tauler d’edictes (e-Tauler)",
+      "url": "https://tauler.seu-e.cat/api/rss?ens=804620002",
+      "kind": "etauler",
+      "ens": "804620002",
+      "source": "e-Tauler"
+    },
+    {
+      "label": "Butlletí Oficial de la Província de Barcelona (BOPB)",
+      "url": "https://bop.diba.cat/resultats-cerca",
+      "kind": "bopb",
+      "query": "Cardedeu",
+      "source": "BOPB"
     }
   ],
   "manual": [
     {
-      "label": "Tauler d’edictes",
-      "url": "https://tauler.seu.cat/inici.do?idens=804620002"
-    },
-    {
-      "label": "Butlletí Oficial de la Província de Barcelona",
-      "url": "https://bop.diba.cat/cercador-butlletins"
-    },
-    {
-      "label": "Diari Oficial de la Generalitat",
+      "label": "Diari Oficial de la Generalitat (DOGC)",
       "url": "https://dogc.gencat.cat/ca/inici/"
     },
     {
       "label": "Registre de planejament urbanístic",
       "url": "https://dtes.gencat.cat/rpucportal/"
-    },
-    {
-      "label": "Actes del Ple de 2026",
-      "url": "https://www.cardedeu.cat/ajuntament/ple-municipal/actes-del-ple/actes-del-ple-2026"
     },
     {
       "label": "Convocatòries del Ple de 2026",
