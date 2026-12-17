@@ -210,6 +210,7 @@ def complete_json[T: BaseModel](
     env: dict[str, str] | None = None,
     caller=None,
     before_call=None,
+    max_attempts: int | None = None,
 ) -> LLMResult:
     values = env if env is not None else os.environ
     candidates = configured_candidates(values)
@@ -217,6 +218,8 @@ def complete_json[T: BaseModel](
         raise RuntimeError(
             "No hi ha cap proveïdor d'IA configurat (GEMINI_API_KEY, OPENROUTER_API_KEY o AI_TOKEN + CF_ACCOUNT_ID)."
         )
+    if max_attempts is not None:
+        candidates = candidates[:max_attempts]
 
     schema = model_cls.model_json_schema()
     tried: list[str] = []

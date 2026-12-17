@@ -512,6 +512,8 @@ aside .more {
   flex: 0 0 132px;
   display: flex;
   flex-direction: column;
+  align-self: flex-start;
+  margin-top: 4px;
 }
 .listing-thumb {
   display: block;

@@ -1025,3 +1025,70 @@ class PipelineTests(TestCase):
                 )
         self.assertEqual(ed["articles"][0]["slug"], "canvis-al-pla-de-mobilitat")
         self.assertEqual(ed["articles"][0]["sources"][0]["label"], "Pla de mobilitat municipal")
+
+    def test_enrich_caps_per_row_attempts_and_quarantines_without_starvation(self):
+        bad_url = "https://www.cardedeu.cat/actualitat/noticies/mal-format.html"
+        good_url = "https://www.cardedeu.cat/actualitat/noticies/bon-format.html"
+        record(
+            self.db,
+            "cardedeu",
+            good_url,
+            "Nova pista esportiva",
+            "L'Ajuntament obre una nova pista esportiva municipal al barri nord.",
+            "2026-12-10",
+            "2026-12-10T10:00:00+00:00",
+        )
+        record(
+            self.db,
+            "cardedeu",
+            bad_url,
+            "Document mal formatat",
+            "Text oficial que sempre provoca JSON invàlid al model.",
+            "2026-12-11",
+            "2026-12-11T10:00:00+00:00",
+        )
+
+        calls = []
+
+        def fake_call_provider(provider, model, _sys, user_content, _schema, **_kw):
+            calls.append((provider, model))
+            doc = json.loads(user_content)
+            if doc["title"] == "Document mal formatat":
+                return {"choices": [{"message": {"content": "not json"}}]}
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "title": "Nova pista esportiva municipal",
+                                    "section": "Infància",
+                                    "topic": "Esport",
+                                    "summary": "Nova pista esportiva oberta al barri nord.",
+                                    "evidence": "nova pista esportiva municipal",
+                                    "verify": "Horaris d'obertura pendents.",
+                                }
+                            )
+                        }
+                    }
+                ]
+            }
+
+        env = {
+            "GEMINI_API_KEY": "g",
+            "OPENROUTER_API_KEY": "o",
+            "AI_TOKEN": "c",
+            "CF_ACCOUNT_ID": "acc",
+        }
+        with (
+            patch.dict("os.environ", env, clear=True),
+            patch("pipeline.llm._call_provider", side_effect=fake_call_provider),
+            self.assertRaises(ValueError),
+        ):
+            enrich(self.db, "cardedeu")
+
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(len(self.db.execute("SELECT * FROM rejected_notes WHERE town='cardedeu'")), 1)
+        self.assertEqual(len(self.db.execute("SELECT * FROM summaries WHERE town='cardedeu'")), 1)
+        usage = self.db.execute("SELECT attempts FROM quota")[0]["attempts"]
+        self.assertEqual(usage, 4)

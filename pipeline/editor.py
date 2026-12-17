@@ -20,6 +20,7 @@ from .taxonomy import SECTIONS, classify, clean_title, is_public, norm
 
 MODEL = DEFAULT_CHAIN[0][1]
 DAILY_MAX = 8
+ENRICH_MAX_ATTEMPTS = 3
 MAX_MONTHLY_DOCS = 30
 MAX_MONTHLY_EXCERPT = 1400
 
@@ -96,6 +97,7 @@ def infer(row, *, before_call=None):
         max_tokens=1000,
         temperature=0.1,
         before_call=before_call,
+        max_attempts=ENRICH_MAX_ATTEMPTS,
     )
 
 
