@@ -14,7 +14,20 @@ const Tag = heading;
 
 {items.map((item) => (
   <a class="listing" href={town.base + 'articles/' + item.key + '/'}>
-    <div>
+    {item.image && (
+      <span class="listing-thumb" data-official-media>
+        <img
+          src={item.image}
+          width="160"
+          height="96"
+          alt={item.imageAlt || ''}
+          loading="lazy"
+          decoding="async"
+          referrerpolicy="no-referrer"
+        />
+      </span>
+    )}
+    <div class="listing-body">
       <small>
         {item.section} · {nice(item.date)}
       </small>

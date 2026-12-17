@@ -1,24 +1,27 @@
-"""Generate private review queues, optional AI notes and the approved email HTML."""
+"""Generate private review queues, AI notes, monthly edition PR drafts and email HTML."""
 
 from __future__ import annotations
 
+import calendar
 import json
-import os
 import re
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from html import escape
 from pathlib import Path
 from urllib.parse import urldefrag, urlsplit
 from zoneinfo import ZoneInfo
 
-import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
+from .collect import is_reusable_image
+from .llm import DEFAULT_CHAIN, complete_json, extract_json_model
 from .store import VAR, config, town_dir
-from .taxonomy import SECTIONS, classify, clean_title
+from .taxonomy import SECTIONS, classify, clean_title, is_public, norm
 
-MODEL = "@cf/qwen/qwen3-30b-a3b-fp8"
+MODEL = DEFAULT_CHAIN[0][1]
 DAILY_MAX = 8
+MAX_MONTHLY_DOCS = 30
+MAX_MONTHLY_EXCERPT = 1400
 
 
 class Note(BaseModel):
@@ -32,6 +35,33 @@ class Note(BaseModel):
     topic: str | None = None
 
 
+class DraftSource(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    label: str = Field(min_length=2, max_length=180)
+    url: str = Field(min_length=12, max_length=500)
+
+
+class DraftArticle(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    slug: str = Field(min_length=2, max_length=80)
+    section: str = Field(min_length=2, max_length=40)
+    topic: str = Field(min_length=2, max_length=80)
+    title: str = Field(min_length=4, max_length=160)
+    summary: str = Field(min_length=10, max_length=340)
+    paragraphs: list[str] = Field(min_length=1, max_length=6)
+    follow: str = Field(min_length=8, max_length=320)
+    sources: list[DraftSource] = Field(min_length=1, max_length=8)
+
+
+class DraftEdition(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    title: str = Field(min_length=4, max_length=100)
+    articles: list[DraftArticle] = Field(min_length=1, max_length=7)
+
+
 def parse_note(raw: str | None) -> Note | None:
     return Note.model_validate_json(raw) if raw else None
 
@@ -43,51 +73,17 @@ def resolve_section(routed: dict[str, str | bool | None], note: Note | None) -> 
 
 
 def parse_ai_payload(payload):
-    result = payload.get("result", payload) if isinstance(payload, dict) else payload
-    raw = None
-    if isinstance(result, dict):
-        choices = result.get("choices")
-        if isinstance(choices, list) and choices:
-            msg = choices[0].get("message") or {}
-            raw = msg.get("content")
-        elif "response" in result:
-            raw = result["response"]
-        else:
-            raw = result
-    else:
-        raw = result
-    if isinstance(raw, str):
-        cleaned = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL).strip()
-        if cleaned.startswith("```"):
-            cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.DOTALL).strip()
-        return Note.model_validate_json(cleaned)
-    return Note.model_validate(raw)
+    return extract_json_model(payload, Note)
 
 
 def infer(row):
-    account = os.environ["CF_ACCOUNT_ID"]
     instructions = Path(__file__).with_name("prompt.txt").read_text()
-    response = httpx.post(
-        f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{MODEL}",
-        headers={"Authorization": "Bearer " + os.environ["AI_TOKEN"]},
-        timeout=60,
-        json={
-            "messages": [
-                {"role": "system", "content": instructions},
-                {
-                    "role": "user",
-                    "content": json.dumps(
-                        {"title": row["title"], "document": row["excerpt"]}, ensure_ascii=False
-                    ),
-                },
-            ],
-            "max_tokens": 1000,
-            "temperature": 0.1,
-            "response_format": {"type": "json_schema", "json_schema": Note.model_json_schema()},
-        },
+    user_content = json.dumps(
+        {"title": row["title"], "document": row["excerpt"]}, ensure_ascii=False
     )
-    response.raise_for_status()
-    return parse_ai_payload(response.json())
+    return complete_json(
+        instructions, user_content, Note, max_tokens=1000, temperature=0.1
+    )
 
 
 def reserve(db, day):
@@ -116,10 +112,16 @@ def enrich(db, town, provider=infer):
     for row in rows:
         if row["digest"] in done or row["digest"] in rejected:
             continue
+        if not is_public(row["title"]) or not is_public(row["excerpt"]):
+            continue
         if not reserve(db, now.date().isoformat()):
             break
         try:
-            note = provider(row)
+            outcome = provider(row)
+            if isinstance(outcome, Note):
+                note, used_model = outcome, MODEL
+            else:
+                note, used_model = outcome.data, f"{outcome.provider}/{outcome.model}"
             if note.evidence not in row["excerpt"]:
                 raise ValueError("Cita inexacta")
             if note.section and note.section not in SECTIONS:
@@ -137,7 +139,7 @@ def enrich(db, town, provider=infer):
             "INSERT INTO summaries VALUES(?,?,?,?,?)",
             town,
             row["digest"],
-            MODEL,
+            used_model,
             now.isoformat(),
             note.model_dump_json(),
         )
@@ -303,6 +305,259 @@ def newsletter(town, month, site):
         f'<p><a href="{base}edicions/{month}/">Llegeix el número complet i consulta les fonts</a></p></div>'
     )
     return "\n".join(content)
+
+
+def _slugify(value: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", norm(value)).strip("-")
+    return slug or "article"
+
+
+def _next_issue_number(town: str) -> str:
+    nums = []
+    for file in (town_dir(town) / "edicions").glob("*.json"):
+        raw = str(json.loads(file.read_text()).get("number", "")).strip()
+        if raw.isdigit():
+            nums.append(int(raw))
+    return f"{(max(nums) + 1) if nums else 1:02d}"
+
+
+def _edition_date(month: str, today: date) -> str:
+    year, mon = (int(part) for part in month.split("-"))
+    last_day = date(year, mon, calendar.monthrange(year, mon)[1])
+    return min(last_day, today).isoformat()
+
+
+def _source_priority(row) -> tuple[int, int]:
+    src = row.get("source") or "Ajuntament"
+    if src == "BOPB":
+        weight = 0
+    elif row.get("expires"):
+        weight = 1
+    elif src == "e-Tauler":
+        weight = 2
+    elif row.get("kind") == "noticia":
+        weight = 3
+    else:
+        weight = 4
+    stamp = row.get("published") or (row.get("seen") or "")[:10]
+    date_num = int(stamp.replace("-", "")) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", stamp) else 0
+    return (weight, -date_num)
+
+
+def compose_edition(db, town: str, month: str, *, caller=None, force: bool = False, now=None):
+    if not re.fullmatch(r"\d{4}-(?:0[1-9]|1[0-2])", month):
+        raise ValueError(f"Mes invàlid: {month}")
+    target = town_dir(town) / "edicions" / f"{month}.json"
+    if target.exists() and not force:
+        raise FileExistsError(f"L'edició {month} ja existeix: {target}")
+
+    cfg = config(town)
+    tz = ZoneInfo(cfg["timezone"])
+    now = now or datetime.now(UTC)
+    today = now.astimezone(tz).date()
+    first = datetime.strptime(month, "%Y-%m").replace(tzinfo=tz)
+    after = first.replace(year=first.year + first.month // 12, month=first.month % 12 + 1)
+
+    rows = db.execute(
+        """SELECT v.url, v.title, v.published, v.seen, v.excerpt, v.digest, v.parent,
+                  m.source, m.kind, m.category, m.expires,
+                  md.image AS media_image, md.alt AS media_alt
+           FROM versions v
+           LEFT JOIN metadata m ON m.town=v.town AND m.url=v.url
+           LEFT JOIN media md ON md.town=v.town AND md.url=v.url
+           WHERE v.town=?
+             AND v.parent IS NULL
+             AND v.seen>=? AND v.seen<?
+             AND NOT EXISTS (
+               SELECT 1 FROM versions n
+               WHERE n.town=v.town AND n.url=v.url AND n.revision>v.revision
+             )
+           ORDER BY coalesce(v.published, substr(v.seen, 1, 10)) DESC, v.url ASC""",
+        town,
+        first.astimezone(UTC).isoformat(),
+        after.astimezone(UTC).isoformat(),
+    )
+
+    known, existing_topics = history(town)
+    corrections = {
+        entry["url"]: entry
+        for entry in cfg.get("corrections", [])
+        if isinstance(entry, dict) and entry.get("url")
+    }
+
+    public_docs = []
+    seen_urls: set[str] = set()
+    seen_digests: set[str] = set()
+    for r in rows:
+        url = r["url"]
+        if url in seen_urls or r["digest"] in seen_digests:
+            continue
+        if r["kind"] not in ("noticia", "edicte", "anunci", "pagina"):
+            continue
+        title = clean_title(r["title"])
+        excerpt = r["excerpt"] or ""
+        routed = classify(title, excerpt, category=r["category"], existing_topics=existing_topics)
+        if not routed["public"] or not is_public(title) or not is_public(excerpt):
+            continue
+        seen_urls.add(url)
+        seen_digests.add(r["digest"])
+        corr = corrections.get(url)
+        display_title = clean_title(corr["title"]) if corr and corr.get("title") else title
+        raw_img = r.get("media_image")
+        raw_alt = r.get("media_alt")
+        image = is_reusable_image(raw_img, raw_alt, url) if raw_img else None
+        known_match = known.get(url)
+        public_docs.append(
+            {
+                "url": url,
+                "title": display_title,
+                "source": r["source"] or "Ajuntament",
+                "kind": r["kind"],
+                "published": r["published"] or (r["seen"] or "")[:10],
+                "expires": r["expires"],
+                "section": str(routed["section"]),
+                "topic": (known_match[1] if known_match else None) or routed["topic"],
+                "note": corr.get("note") if corr else None,
+                "excerpt": excerpt[:MAX_MONTHLY_EXCERPT],
+                "image": image,
+                "imageAlt": raw_alt.strip()[:220] if image and raw_alt and raw_alt.strip() else None,
+            }
+        )
+
+    if not public_docs:
+        raise ValueError(f"No hi ha documents oficials públics per al mes {month}")
+
+    selected = sorted(public_docs, key=_source_priority)[:MAX_MONTHLY_DOCS]
+
+    by_url = {d["url"]: d for d in selected}
+    prompt_docs = [
+        {
+            k: v
+            for k, v in d.items()
+            if k not in ("image", "imageAlt") and v is not None
+        }
+        for d in selected
+    ]
+    user_payload = json.dumps(
+        {
+            "town": cfg["name"],
+            "month": month,
+            "allowed_sections": list(SECTIONS),
+            "existing_topics": list(existing_topics),
+            "documents": prompt_docs,
+        },
+        ensure_ascii=False,
+    )
+    instructions = Path(__file__).with_name("prompt_monthly.txt").read_text()
+    outcome = complete_json(
+        instructions,
+        user_payload,
+        DraftEdition,
+        max_tokens=4500,
+        temperature=0.15,
+        timeout=120.0,
+        caller=caller,
+    )
+    draft: DraftEdition = outcome.data
+
+    existing_topic_by_slug = {_slugify(t): t for t in existing_topics}
+    used_slugs: set[str] = set()
+    articles = []
+    for art in draft.articles:
+        verified_sources = []
+        seen_src_urls: set[str] = set()
+        for src in art.sources:
+            clean_url = urldefrag(src.url).url
+            if clean_url in by_url and clean_url not in seen_src_urls:
+                seen_src_urls.add(clean_url)
+                label = src.label.strip() or by_url[clean_url]["title"]
+                verified_sources.append({"label": label[:180], "url": clean_url})
+        if not verified_sources:
+            continue
+
+        paragraphs = [p.strip() for p in art.paragraphs if p.strip() and is_public(p)]
+        if (
+            not paragraphs
+            or not is_public(art.title)
+            or not is_public(art.summary)
+            or not is_public(art.follow)
+            or not is_public(art.topic)
+        ):
+            continue
+
+        slug = _slugify(art.slug or art.title)[:60].rstrip("-") or "article"
+        base_slug = slug
+        suffix = 2
+        while slug in used_slugs:
+            slug = f"{base_slug}-{suffix}"
+            suffix += 1
+        used_slugs.add(slug)
+
+        section = art.section if art.section in SECTIONS else by_url[verified_sources[0]["url"]]["section"]
+        topic_slug = _slugify(art.topic)
+        topic = existing_topic_by_slug.setdefault(topic_slug, art.topic.strip())
+
+        photo_doc = next((by_url[s["url"]] for s in verified_sources if by_url[s["url"]]["image"]), None)
+        entry = {
+            "slug": slug,
+            "section": section,
+            "topic": topic,
+            "title": art.title.strip(),
+            "summary": art.summary.strip(),
+            "paragraphs": paragraphs,
+            "follow": art.follow.strip(),
+            "sources": verified_sources,
+            "art": None,
+        }
+        if photo_doc:
+            entry["image"] = photo_doc["image"]
+            entry["imageAlt"] = photo_doc["imageAlt"] or art.title.strip()
+            entry["imageCredit"] = (
+                f"Ajuntament de {cfg['name']}"
+                if photo_doc["source"] == "Ajuntament"
+                else photo_doc["source"]
+            )
+        articles.append(entry)
+
+    if not articles:
+        raise ValueError("Cap article generat no ha superat la verificació de fonts oficials i privadesa.")
+
+    issue_title = draft.title.strip() if is_public(draft.title) else f"Resum mensual · {month}"
+    edition = {
+        "date": _edition_date(month, today),
+        "number": _next_issue_number(town),
+        "title": issue_title,
+        "pilot": False,
+        "pdf": None,
+        "articles": articles,
+    }
+    target.write_text(json.dumps(edition, ensure_ascii=False, indent=2) + "\n")
+
+    errors = db.execute(
+        "SELECT url, error FROM checks WHERE town=? AND error IS NOT NULL", town
+    )
+    pr_lines = [
+        f"## Edició mensual automàtica · {cfg['name']} ({month} · Núm. {edition['number']})",
+        "",
+        f"- **Model utilitzat:** `{outcome.provider}/{outcome.model}`",
+        f"- **Documents oficials analitzats:** {len(selected)} (d'un total de {len(public_docs)} públics del mes)",
+        f"- **Articles generats i verificats:** {len(articles)} (totes les URLs comprovades contra Cloudflare D1)",
+    ]
+    if outcome.tried:
+        pr_lines.append(f"- **Fallbacks activats abans del model guanyador:** {', '.join(outcome.tried)}")
+    if errors:
+        pr_lines.append(f"- **Incidències de recollida pendents:** {len(errors)} URL(s) amb error")
+    pr_lines.extend(["", "### Articles inclosos"])
+    for a in articles:
+        src_links = ", ".join(f"[{s['label']}]({s['url']})" for s in a["sources"])
+        pr_lines.append(f"- **{a['title']}** (*{a['section']} · {a['topic']}*) — {src_links}")
+    pr_lines.extend(["", "### Revisió ràpida abans de clicar Merge"])
+    pr_lines.append("- [ ] Comprova dates, imports i estat dels tràmits (inicial vs definitiu) amb les fonts oficials.")
+    for m in cfg.get("manual", []):
+        pr_lines.append(f"- [ ] Font manual sense RSS: [{m['label']}]({m['url']})")
+    pr_md = "\n".join(pr_lines) + "\n"
+    write(town, month + ".pr.md", pr_md)
+    return edition, outcome, target
 
 
 def write(town, filename, content):

@@ -7,12 +7,13 @@ import diners from '../art/diners.png';
 import type { Article } from '../lib/catalog';
 
 interface Props {
-  art: Article['art'];
+  item: Pick<Article, 'art' | 'image' | 'imageAlt' | 'imageCredit'>;
   large?: boolean;
 }
 
 const sources = { vila, parc, escola, diners } as const;
-const { art, large = false } = Astro.props;
+const { item, large = false } = Astro.props;
+const { art, image: officialUrl = null, imageAlt = null, imageCredit = null } = item;
 const src = art ? sources[art] : null;
 const isVila = art === 'vila';
 const image =
@@ -31,7 +32,7 @@ const sizes = large
   : '(max-width: 720px) 92vw, 370px';
 ---
 
-{image && (
+{image ? (
   <div class:list={['art', art, { large }]}>
     <img
       src={image.src}
@@ -45,4 +46,20 @@ const sizes = large
       fetchpriority={large ? 'high' : undefined}
     />
   </div>
+) : officialUrl && (
+  <figure class="official-figure" data-official-media>
+    <div class:list={['art', 'official-photo', { large }]}>
+      <img
+        src={officialUrl}
+        width={large ? 960 : 640}
+        height={large ? 540 : 360}
+        alt={imageAlt || ''}
+        decoding="async"
+        loading={large ? 'eager' : 'lazy'}
+        fetchpriority={large ? 'high' : undefined}
+        referrerpolicy="no-referrer"
+      />
+    </div>
+    {imageCredit && <figcaption class="media-credit">Foto: {imageCredit}</figcaption>}
+  </figure>
 )}

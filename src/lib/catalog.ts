@@ -42,6 +42,9 @@ const story = z.object({
   follow: text,
   sources: z.array(source).min(1),
   art: z.enum(['vila', 'parc', 'escola', 'diners']).nullable(),
+  image: url.nullable().optional(),
+  imageAlt: optionalText.optional(),
+  imageCredit: optionalText.optional(),
 });
 
 const edition = z.object({
@@ -76,6 +79,8 @@ const novetat = z.object({
   expires: z.iso.date().nullable(),
   kind: z.enum(['noticia', 'edicte', 'anunci']),
   note: optionalText,
+  image: url.nullable().optional(),
+  imageAlt: optionalText.optional(),
 });
 
 const novetatsFeed = z.object({
@@ -143,9 +148,30 @@ export interface CombinedDeadline {
   section?: string;
 }
 
+export function mediaCredit(source: string, townName: string) {
+  return source === 'Ajuntament' ? `Ajuntament de ${townName}` : source;
+}
+
 function load(id: string) {
   const dir = 'municipis/' + slug.parse(id) + '/';
   const settings = config.parse(read(dir + 'municipi.json'));
+  const novetatsPath = dir + 'novetats.json';
+  const radar = fs.existsSync(novetatsPath)
+    ? novetatsFeed.parse(read(novetatsPath))
+    : { updated: null, items: [] as z.infer<typeof novetat>[] };
+  const mediaByUrl = new Map(
+    radar.items
+      .filter((n): n is typeof n & { image: string } => Boolean(n.image))
+      .map((n) => [
+        n.sourceUrl.split('#')[0],
+        {
+          image: n.image,
+          imageAlt: n.imageAlt || n.title,
+          imageCredit: mediaCredit(n.source, settings.name),
+        },
+      ]),
+  );
+
   const editions = fs
     .readdirSync(dir + 'edicions')
     .filter((f) => f.endsWith('.json'))
@@ -157,12 +183,23 @@ function load(id: string) {
       return {
         ...issue,
         key,
-        articles: issue.articles.map((a) => ({
-          ...a,
-          issue: key,
-          date: issue.date,
-          key: key + '/' + a.slug,
-        })),
+        articles: issue.articles.map((a) => {
+          const fallbackPhoto =
+            !a.art && !a.image
+              ? a.sources
+                  .map((s) => mediaByUrl.get(s.url.split('#')[0]))
+                  .find((m) => Boolean(m))
+              : undefined;
+          return {
+            ...a,
+            image: a.image ?? fallbackPhoto?.image ?? null,
+            imageAlt: a.imageAlt ?? fallbackPhoto?.imageAlt ?? null,
+            imageCredit: a.imageCredit ?? fallbackPhoto?.imageCredit ?? null,
+            issue: key,
+            date: issue.date,
+            key: key + '/' + a.slug,
+          };
+        }),
       };
     })
     .sort((a, b) => b.date.localeCompare(a.date));
@@ -181,11 +218,6 @@ function load(id: string) {
   for (const d of dates)
     if ((d.start && d.start > d.end) || !keys.has(d.article))
       throw Error('Termini invàlid: ' + d.title);
-
-  const novetatsPath = dir + 'novetats.json';
-  const radar = fs.existsSync(novetatsPath)
-    ? novetatsFeed.parse(read(novetatsPath))
-    : { updated: null, items: [] as z.infer<typeof novetat>[] };
 
   const knownUrls = new Set(dates.map((d) => d.url));
   const radarDates: CombinedDeadline[] = radar.items.flatMap((n) => {

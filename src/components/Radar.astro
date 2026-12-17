@@ -1,5 +1,5 @@
 ---
-import { idFor, nice, niceStamp, type Novetat, type Town } from '../lib/catalog';
+import { idFor, mediaCredit, nice, niceStamp, type Novetat, type Town } from '../lib/catalog';
 import Icon from './Icon.astro';
 
 interface Props {
@@ -65,34 +65,54 @@ const badgeClass = (s: string) =>
     <div class:list={[{ 'radar-grid': compact }]}>
       {shown.map((item) => (
         <article
-          class="radar-item"
+          class:list={['radar-item', { 'has-media': Boolean(item.image) }]}
           data-source={item.source}
           data-section={item.section}
         >
-          <div class="radar-meta">
-            <span class:list={['badge', badgeClass(item.source)]}>{item.source}</span>
-            <small>{item.section}</small>
-            <span>·</span>
-            <time datetime={item.published}>{nice(item.published)}</time>
-            {item.expires && (
-              <>
-                <span>·</span>
-                <span>Fins al {nice(item.expires)}</span>
-              </>
+          {item.image && (
+            <figure class="radar-media" data-official-media>
+              <a href={item.sourceUrl} rel="noopener noreferrer">
+                <img
+                  src={item.image}
+                  width="640"
+                  height="360"
+                  alt={item.imageAlt || item.title}
+                  loading="lazy"
+                  decoding="async"
+                  referrerpolicy="no-referrer"
+                />
+              </a>
+              <figcaption class="media-credit">
+                Foto: {mediaCredit(item.source, town.name)}
+              </figcaption>
+            </figure>
+          )}
+          <div class="radar-body">
+            <div class="radar-meta">
+              <span class:list={['badge', badgeClass(item.source)]}>{item.source}</span>
+              <small>{item.section}</small>
+              <span>·</span>
+              <time datetime={item.published}>{nice(item.published)}</time>
+              {item.expires && (
+                <>
+                  <span>·</span>
+                  <span>Fins al {nice(item.expires)}</span>
+                </>
+              )}
+            </div>
+            <a class="radar-title" href={item.sourceUrl} rel="noopener noreferrer">
+              <span>{item.title}</span>
+              <Icon name="ext" size={15} />
+            </a>
+            {item.note && <p class="radar-note">{item.note}</p>}
+            {item.topic && !hideTopicLink && (
+              <div class="radar-links">
+                <a href={town.base + 'temes/' + idFor(item.topic) + '/'}>
+                  Dossier · {item.topic}
+                </a>
+              </div>
             )}
           </div>
-          <a class="radar-title" href={item.sourceUrl} rel="noopener noreferrer">
-            <span>{item.title}</span>
-            <Icon name="ext" size={15} />
-          </a>
-          {item.note && <p class="radar-note">{item.note}</p>}
-          {item.topic && !hideTopicLink && (
-            <div class="radar-links">
-              <a href={town.base + 'temes/' + idFor(item.topic) + '/'}>
-                Dossier · {item.topic}
-              </a>
-            </div>
-          )}
         </article>
       ))}
     </div>

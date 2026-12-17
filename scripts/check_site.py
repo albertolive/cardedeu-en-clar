@@ -31,6 +31,13 @@ for file in pages:
 
     for img in soup.select("img"):
         assert img.get("width") and img.get("height"), (file, "img sense width/height", img.get("src"))
+        src = img.get("src") or ""
+        if src.startswith("https://"):
+            assert img.get("referrerpolicy") == "no-referrer", (
+                file,
+                "imatge externa sense referrerpolicy=no-referrer",
+                src,
+            )
 
     for node in soup.select("a[href], img[src], link[href], script[src]"):
         path = node.get("href") or node["src"]

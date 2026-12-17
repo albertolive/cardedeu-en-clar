@@ -19,7 +19,7 @@ const Heading = full ? 'h1' : 'h2';
   </small>
   <Heading>{item.title}</Heading>
   <p class="intro">{item.summary}</p>
-  {full && <Art art={item.art} large />}
+  {full && <Art item={item} large />}
   {item.paragraphs.map((p) => (
     <p>{p}</p>
   ))}
