@@ -18,7 +18,7 @@
     "typescript": "5.9.3"
   },
   "devDependencies": {
-    "@types/node": "24.19.5",
+    "@types/node": "26.6.12",
     "prettier": "3.10.3",
     "prettier-plugin-astro": "1.1.2",
     "wrangler": "4.175.0"
