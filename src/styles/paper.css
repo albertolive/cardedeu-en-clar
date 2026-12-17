@@ -37,6 +37,12 @@ input {
   text-decoration: none;
   font: inherit;
   touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+a,
+button,
+summary {
+  transition: color 140ms ease-out;
 }
 button,
 summary {
@@ -166,10 +172,16 @@ header nav .active:after {
   background: var(--ink);
   color: white;
   border-radius: 6px;
+  transition:
+    background-color 140ms ease-out,
+    transform 140ms ease-out;
 }
 .btn:hover {
   background: #23544e;
   color: white;
+}
+.btn:active {
+  transform: scale(0.96);
 }
 main.wrap {
   margin: 0 auto 80px;
@@ -252,6 +264,8 @@ main.wrap {
   overflow: hidden;
   border-radius: 5px;
   background: #e8e4d3;
+  outline: 1px solid oklch(0 0 0 / 0.1);
+  outline-offset: -1px;
   margin-bottom: 18px;
 }
 .art img {

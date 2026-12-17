@@ -334,7 +334,7 @@ def collect(db, town, fetch, *, settings=None, now=None, ocr=False):
         check(url, read)
 
     def scan(start, source):
-        cutoff = cutoff_for(start)
+        cutoff_iso = cutoff_for(start).isoformat()
         cursor = start
         pages = set()
         for _ in range(MAX_PAGES):
@@ -343,23 +343,25 @@ def collect(db, town, fetch, *, settings=None, now=None, ocr=False):
             pages.add(cursor)
             rows, nxt = feed(fetch(cursor), cursor, tz)
             for url, date in rows:
-                if not date or date >= cutoff.isoformat():
+                if not date or date >= cutoff_iso:
                     visit(url, date, source=source, kind="noticia")
-            if not nxt or all(date and date < cutoff.isoformat() for _, date in rows):
+            if not nxt or all(date and date < cutoff_iso for _, date in rows):
                 return
             cursor = nxt
         raise ValueError("Paginació incompleta; revisa els dies anteriors")
 
     def scan_etauler(src, start):
-        cutoff = cutoff_for(start)
+        cutoff_iso = cutoff_for(start).isoformat()
         ens = str(src["ens"])
+        if not re.fullmatch(r"\d+", ens):
+            raise ValueError("Identificador d'ens invàlid")
         source = src.get("source", "e-Tauler")
         rows = parse_etauler_rss(fetch(start), start, tz)
         for item in rows:
-            if item["published"] and item["published"] < cutoff.isoformat():
+            if item["published"] and item["published"] < cutoff_iso:
                 continue
             edict_id = item["id"]
-            if not edict_id:
+            if not edict_id or not re.fullmatch(r"[A-Za-z0-9_-]+", edict_id):
                 continue
             api_url = link(
                 start, f"https://tauler.seu-e.cat/api/edictes/{edict_id}?ens={ens}&locale=ca"
@@ -377,16 +379,17 @@ def collect(db, town, fetch, *, settings=None, now=None, ocr=False):
                     if c.get("concepte") == "Matèria" and c.get("categoria")
                 ]
                 category = cats[0] if cats else None
-                parts = [title]
-                if desc:
-                    parts.append(desc)
-                if category:
-                    parts.append(f"Matèria: {category}")
-                if pub:
-                    parts.append(f"Publicació: {pub}")
-                if expires:
-                    parts.append(f"Exposició fins al: {expires}")
-                body = "\n".join(parts)
+                body = "\n".join(
+                    p
+                    for p in (
+                        title,
+                        desc,
+                        f"Matèria: {category}" if category else "",
+                        f"Publicació: {pub}" if pub else "",
+                        f"Exposició fins al: {expires}" if expires else "",
+                    )
+                    if p
+                )
                 save_meta(
                     db, town, item["url"], source, "edicte", category=category, expires=expires
                 )
@@ -417,12 +420,16 @@ def collect(db, town, fetch, *, settings=None, now=None, ocr=False):
         search_url = link(start, f"{start}?{params}")
         rows = parse_bopb_search(fetch(search_url), start, query)
         for item in rows:
-            parts = [item["issuer"], item["title"]]
-            if item["register"]:
-                parts.append(f"Registre BOPB: {item['register']}")
-            if item["published"]:
-                parts.append(f"Data de publicació: {item['published']}")
-            body = "\n".join(parts)
+            body = "\n".join(
+                p
+                for p in (
+                    item["issuer"],
+                    item["title"],
+                    f"Registre BOPB: {item['register']}" if item["register"] else "",
+                    f"Data de publicació: {item['published']}" if item["published"] else "",
+                )
+                if p
+            )
             save_meta(db, town, item["url"], source, "anunci")
             result["changes"] += record(
                 db,

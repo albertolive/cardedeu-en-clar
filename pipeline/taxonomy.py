@@ -156,6 +156,19 @@ def clean_title(raw: str) -> str:
     return result[0].upper() + result[1:] if result else text
 
 
+def _match(
+    rules: tuple[tuple[str, tuple[str, ...]], ...],
+    haystack: str,
+    allowed: set[str] | None = None,
+) -> str | None:
+    for name, words in rules:
+        if allowed is not None and name not in allowed:
+            continue
+        if any(_has_term(haystack, w) for w in words):
+            return name
+    return None
+
+
 def classify(
     title: str,
     excerpt: str = "",
@@ -166,40 +179,17 @@ def classify(
     title_norm = norm(title)
     hay = norm(title + " " + excerpt[:500])
 
-    section = None
-    for sec, words in SECTION_RULES:
-        if any(_has_term(title_norm, w) for w in words):
-            section = sec
-            break
+    section = _match(SECTION_RULES, title_norm)
     if not section and category:
         cat_norm = norm(category)
-        for key, sec in CATEGORY_TO_SECTION.items():
-            if _has_term(cat_norm, key):
-                section = sec
-                break
-    if not section:
-        for sec, words in SECTION_RULES:
-            if any(_has_term(hay, w) for w in words):
-                section = sec
-                break
-    if not section:
-        section = "Administració"
+        section = next(
+            (sec for key, sec in CATEGORY_TO_SECTION.items() if _has_term(cat_norm, key)),
+            None,
+        )
+    section = section or _match(SECTION_RULES, hay) or "Administració"
 
-    topic = None
     allowed = set(existing_topics) if existing_topics else None
-    for name, words in TOPIC_RULES:
-        if allowed is not None and name not in allowed:
-            continue
-        if any(_has_term(title_norm, w) for w in words):
-            topic = name
-            break
-    if not topic:
-        for name, words in TOPIC_RULES:
-            if allowed is not None and name not in allowed:
-                continue
-            if any(_has_term(hay, w) for w in words):
-                topic = name
-                break
+    topic = _match(TOPIC_RULES, title_norm, allowed) or _match(TOPIC_RULES, hay, allowed)
 
     return {
         "section": section,

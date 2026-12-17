@@ -1,4 +1,4 @@
-import { idFor, main, towns } from '../lib/catalog';
+import { SECTION_PATHS, homeFor, idFor, towns, xmlEscape } from '../lib/catalog';
 
 export function GET({ site }: { site?: URL }) {
   if (!site) {
@@ -11,26 +11,34 @@ export function GET({ site }: { site?: URL }) {
   const entries: { loc: string; lastmod?: string }[] = [];
   for (const t of towns) {
     const latest = t.radar.updated?.slice(0, 10) || t.editions[0].date;
-    const homePath = t === main ? '/' : t.base;
-    entries.push({ loc: new URL(homePath, site).toString(), lastmod: latest });
-    for (const section of ['actualitat', 'edicions', 'terminis', 'temes', 'fonts', 'butlleti']) {
+    entries.push({ loc: new URL(homeFor(t), site).toString(), lastmod: latest });
+    for (const section of SECTION_PATHS) {
       entries.push({ loc: new URL(t.base + section + '/', site).toString(), lastmod: latest });
     }
     for (const e of t.editions) {
-      entries.push({ loc: new URL(t.base + 'edicions/' + e.key + '/', site).toString(), lastmod: e.date });
+      entries.push({
+        loc: new URL(t.base + 'edicions/' + e.key + '/', site).toString(),
+        lastmod: e.date,
+      });
     }
     for (const a of t.articles) {
-      entries.push({ loc: new URL(t.base + 'articles/' + a.key + '/', site).toString(), lastmod: a.date });
+      entries.push({
+        loc: new URL(t.base + 'articles/' + a.key + '/', site).toString(),
+        lastmod: a.date,
+      });
     }
     for (const topic of t.topics) {
-      entries.push({ loc: new URL(t.base + 'temes/' + idFor(topic) + '/', site).toString(), lastmod: latest });
+      entries.push({
+        loc: new URL(t.base + 'temes/' + idFor(topic) + '/', site).toString(),
+        lastmod: latest,
+      });
     }
   }
 
   const body = entries
     .map(
       (e) =>
-        `<url><loc>${e.loc}</loc>${e.lastmod ? `<lastmod>${e.lastmod}</lastmod>` : ''}</url>`,
+        `<url><loc>${xmlEscape(e.loc)}</loc>${e.lastmod ? `<lastmod>${e.lastmod}</lastmod>` : ''}</url>`,
     )
     .join('');
 

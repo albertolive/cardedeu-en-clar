@@ -108,55 +108,57 @@ const badgeClass = (s: string) =>
       let activeSource = params.get('font') || '';
       let activeSection = params.get('seccio') || '';
 
-      function apply() {
+      const syncButtons = (
+        buttons: NodeListOf<HTMLButtonElement>,
+        key: 'source' | 'section',
+        active: string,
+      ) => {
+        buttons.forEach((b) => {
+          const on = b.dataset[key] === active;
+          b.classList.toggle('on', on);
+          b.setAttribute('aria-pressed', String(on));
+        });
+      };
+
+      const apply = () => {
         let visible = 0;
         for (const row of rows) {
-          const okSource = !activeSource || row.dataset.source === activeSource;
-          const okSection = !activeSection || row.dataset.section === activeSection;
-          const show = okSource && okSection;
+          const show =
+            (!activeSource || row.dataset.source === activeSource) &&
+            (!activeSection || row.dataset.section === activeSection);
           row.hidden = !show;
           if (show) visible++;
         }
-        srcBtns.forEach((b) => {
-          const on = b.dataset.source === activeSource;
-          b.classList.toggle('on', on);
-          b.setAttribute('aria-pressed', String(on));
-        });
-        secBtns.forEach((b) => {
-          const on = b.dataset.section === activeSection;
-          b.classList.toggle('on', on);
-          b.setAttribute('aria-pressed', String(on));
-        });
+        syncButtons(srcBtns, 'source', activeSource);
+        syncButtons(secBtns, 'section', activeSection);
         if (countEl) {
           countEl.textContent =
             visible === 1 ? '1 document oficial' : `${visible} documents oficials`;
         }
         if (emptyEl) emptyEl.hidden = visible > 0;
-      }
+      };
 
-      function syncUrl() {
-        const next = new URL(location.href);
-        if (activeSource) next.searchParams.set('font', activeSource);
-        else next.searchParams.delete('font');
-        if (activeSection) next.searchParams.set('seccio', activeSection);
-        else next.searchParams.delete('seccio');
-        history.replaceState(null, '', next);
-      }
+      const bindGroup = (
+        buttons: NodeListOf<HTMLButtonElement>,
+        key: 'source' | 'section',
+        param: 'font' | 'seccio',
+        setActive: (v: string) => void,
+      ) => {
+        buttons.forEach((b) => {
+          b.onclick = () => {
+            const value = b.dataset[key] || '';
+            setActive(value);
+            const next = new URL(location.href);
+            if (value) next.searchParams.set(param, value);
+            else next.searchParams.delete(param);
+            history.replaceState(null, '', next);
+            apply();
+          };
+        });
+      };
 
-      srcBtns.forEach((b) => {
-        b.onclick = () => {
-          activeSource = b.dataset.source || '';
-          syncUrl();
-          apply();
-        };
-      });
-      secBtns.forEach((b) => {
-        b.onclick = () => {
-          activeSection = b.dataset.section || '';
-          syncUrl();
-          apply();
-        };
-      });
+      bindGroup(srcBtns, 'source', 'font', (v) => (activeSource = v));
+      bindGroup(secBtns, 'section', 'seccio', (v) => (activeSection = v));
       apply();
     }
   </script>

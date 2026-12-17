@@ -65,7 +65,7 @@ const { town, compact = false } = Astro.props;
       </div>
     );
   })}
-  <p class="empty" hidden>
+  <p class="empty" aria-live="polite" hidden>
     No hi ha dates en aquesta selecció. Consulta també les{' '}
     <a href={town.base + 'fonts/'}>fonts oficials</a>.
   </p>
@@ -75,6 +75,7 @@ const { town, compact = false } = Astro.props;
     const compact = wrap.dataset.compact === 'true';
     const rows = Array.from(wrap.querySelectorAll<HTMLElement>('.date-row'));
     const buttons = wrap.querySelectorAll<HTMLButtonElement>('button[data-status]');
+    const emptyEl = wrap.querySelector<HTMLElement>('.empty');
     const params = new URLSearchParams(location.search);
     let past = !compact && params.get('estat') === 'finalitzats';
 
@@ -82,12 +83,12 @@ const { town, compact = false } = Astro.props;
       const today = new Intl.DateTimeFormat('sv-SE', { timeZone: wrap.dataset.zone }).format();
       let count = 0;
       for (const row of rows) {
-        const expired = row.dataset.end! < today;
+        const expired = (row.dataset.end ?? '') < today;
         const show = expired === past && (!compact || count < 4);
         row.hidden = !show;
         if (show) count++;
       }
-      wrap.querySelector<HTMLElement>('.empty')!.hidden = !!count;
+      if (emptyEl) emptyEl.hidden = count > 0;
       buttons.forEach((b) => {
         const on = (b.dataset.status === 'past') === past;
         b.classList.toggle('on', on);

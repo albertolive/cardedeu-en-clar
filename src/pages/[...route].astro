@@ -1,5 +1,5 @@
 ---
-import { towns, main, idFor, nice, type Town } from '../lib/catalog';
+import { SECTION_PATHS, homeFor, towns, main, idFor, nice, type Town } from '../lib/catalog';
 import Paper from '../layouts/Paper.astro';
 import Icon from '../components/Icon.astro';
 import Home from '../components/Home.astro';
@@ -12,12 +12,7 @@ export function getStaticPaths() {
   return towns.flatMap((t) => {
     const paths = [
       '',
-      'actualitat',
-      'edicions',
-      'terminis',
-      'temes',
-      'fonts',
-      'butlleti',
+      ...SECTION_PATHS,
       ...t.editions.map((e) => 'edicions/' + e.key),
       ...t.articles.map((a) => 'articles/' + a.key),
       ...t.topics.map((topic) => 'temes/' + idFor(topic)),
@@ -37,9 +32,11 @@ interface Props {
 }
 
 const { id, path } = Astro.props;
-const town: Town = towns.find((t) => t.id === id)!;
+const foundTown = towns.find((t) => t.id === id);
+if (!foundTown) throw Error('Municipi desconegut: ' + id);
+const town: Town = foundTown;
 const base = town.base;
-const home = town === main ? '/' : base;
+const home = homeFor(town);
 const brand = town.name + ' en clar';
 const item = town.articles.find((a) => path === 'articles/' + a.key);
 const current = town.editions.find((e) => path === 'edicions/' + e.key);

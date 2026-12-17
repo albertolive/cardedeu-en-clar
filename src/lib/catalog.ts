@@ -97,6 +97,23 @@ export const shortMonth = (s: string) =>
     +s.slice(5, 7) - 1
   ];
 
+export const SECTION_PATHS = [
+  'actualitat',
+  'edicions',
+  'terminis',
+  'temes',
+  'fonts',
+  'butlleti',
+] as const;
+
+export const xmlEscape = (value: string) =>
+  value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&apos;');
+
 export const idFor = (name: string) =>
   name
     .toLowerCase()
@@ -161,18 +178,21 @@ function load(id: string) {
     : { updated: null, items: [] as z.infer<typeof novetat>[] };
 
   const knownUrls = new Set(dates.map((d) => d.url));
-  const radarDates: CombinedDeadline[] = radar.items
-    .filter((n) => n.expires && n.expires >= n.published && !knownUrls.has(n.sourceUrl))
-    .map((n) => ({
-      title: n.title,
-      detail: n.note || 'Exposició pública oficial al tauler d’edictes municipal.',
-      start: n.published,
-      end: n.expires!,
-      url: n.sourceUrl,
-      article: null,
-      origin: 'e-Tauler' as const,
-      section: n.section,
-    }));
+  const radarDates: CombinedDeadline[] = radar.items.flatMap((n) => {
+    if (!n.expires || n.expires < n.published || knownUrls.has(n.sourceUrl)) return [];
+    return [
+      {
+        title: n.title,
+        detail: n.note || 'Exposició pública oficial al tauler d’edictes municipal.',
+        start: n.published,
+        end: n.expires,
+        url: n.sourceUrl,
+        article: null,
+        origin: 'e-Tauler' as const,
+        section: n.section,
+      },
+    ];
+  });
 
   const allDates: CombinedDeadline[] = [
     ...dates.map((d) => ({ ...d, origin: 'editorial' as const })),
@@ -198,8 +218,11 @@ export const towns = fs
   .filter((d) => d.isDirectory() && !d.name.startsWith('.'))
   .map((d) => load(d.name));
 
-export const main = towns.find((t) => t.id === (process.env.DEFAULT_TOWN || 'cardedeu'))!;
-if (!main) throw Error('Configura DEFAULT_TOWN');
+const defaultTown = towns.find((t) => t.id === (process.env.DEFAULT_TOWN || 'cardedeu'));
+if (!defaultTown) throw Error('Configura DEFAULT_TOWN');
+export const main = defaultTown;
+
+export const homeFor = (town: Town) => (town === main ? '/' : town.base);
 
 export type Town = ReturnType<typeof load>;
 export type Article = Town['articles'][number];

@@ -30,6 +30,16 @@ class Note(BaseModel):
     topic: str | None = None
 
 
+def parse_note(raw: str | None) -> Note | None:
+    return Note.model_validate_json(raw) if raw else None
+
+
+def resolve_section(routed: dict[str, str | bool | None], note: Note | None) -> str:
+    if note and note.section in SECTIONS:
+        return note.section
+    return str(routed["section"])
+
+
 def parse_ai_payload(payload):
     result = payload.get("result", payload) if isinstance(payload, dict) else payload
     raw = None
@@ -189,8 +199,8 @@ def report(db, town, month, candidates=None):
         tag = "Seguiment de " + last[1] + " (" + last[0] + ")" if last else routed["section"]
         if last and r["revision"] == 1 and r["published"] and r["published"] <= last[0]:
             tag = "Antecedent ja citat · " + last[1]
-        note = Note.model_validate_json(r["summary"]) if r["summary"] else None
-        section = (note.section if note and note.section in SECTIONS else None) or routed["section"]
+        note = parse_note(r["summary"])
+        section = resolve_section(routed, note)
         topic = (last[1] if last else None) or routed["topic"] or "Per classificar"
         # Hand off source-backed candidates only. A draft can never be built as an edition.
         if (

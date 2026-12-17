@@ -1,4 +1,4 @@
-import { main, towns, type Town } from '../../lib/catalog';
+import { homeFor, towns, xmlEscape, type Town } from '../../lib/catalog';
 
 export function getStaticPaths() {
   return process.env.SITE_URL
@@ -6,70 +6,56 @@ export function getStaticPaths() {
     : [];
 }
 
-const esc = (x: string) =>
-  x
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
+function rssItem(item: {
+  title: string;
+  link: string;
+  section: string;
+  pubDate: string;
+  description: string;
+}) {
+  const safeLink = xmlEscape(item.link);
+  return (
+    `<item><title>${xmlEscape(item.title)}</title>` +
+    `<link>${safeLink}</link>` +
+    `<guid isPermaLink="true">${safeLink}</guid>` +
+    `<category>${xmlEscape(item.section)}</category>` +
+    `<pubDate>${item.pubDate}</pubDate>` +
+    `<description>${xmlEscape(item.description)}</description></item>`
+  );
+}
 
 export function GET({ site, props: { town: t } }: { site: URL; props: { town: Town } }) {
-  const home = new URL(t === main ? '/' : t.base, site);
-  const self = new URL(t.base + 'rss.xml', site);
-  const title = esc(t.name) + ' en clar';
+  const home = xmlEscape(new URL(homeFor(t), site).toString());
+  const self = xmlEscape(new URL(t.base + 'rss.xml', site).toString());
+  const title = xmlEscape(t.name) + ' en clar';
 
-  const articleItems = t.articles.slice(0, 20).map((a) => {
-    const link = new URL(t.base + 'articles/' + a.key + '/', site);
-    return (
-      '<item><title>' +
-      esc(a.title) +
-      '</title><link>' +
-      link +
-      '</link><guid isPermaLink="true">' +
-      link +
-      '</guid><category>' +
-      esc(a.section) +
-      '</category><pubDate>' +
-      new Date(a.date + 'T08:00:00Z').toUTCString() +
-      '</pubDate><description>' +
-      esc(a.summary) +
-      '</description></item>'
-    );
-  });
+  const articleItems = t.articles.slice(0, 20).map((a) =>
+    rssItem({
+      title: a.title,
+      link: new URL(t.base + 'articles/' + a.key + '/', site).toString(),
+      section: a.section,
+      pubDate: new Date(a.date + 'T08:00:00Z').toUTCString(),
+      description: a.summary,
+    }),
+  );
 
-  const radarItems = t.radar.items.slice(0, 15).map((n) => {
-    return (
-      '<item><title>' +
-      esc(`[${n.source}] ${n.title}`) +
-      '</title><link>' +
-      esc(n.sourceUrl) +
-      '</link><guid isPermaLink="true">' +
-      esc(n.sourceUrl) +
-      '</guid><category>' +
-      esc(n.section) +
-      '</category><pubDate>' +
-      new Date(n.published + 'T09:00:00Z').toUTCString() +
-      '</pubDate><description>' +
-      esc(n.note || `Publicació oficial de ${n.source} (${n.section}).`) +
-      '</description></item>'
-    );
-  });
+  const radarItems = t.radar.items.slice(0, 15).map((n) =>
+    rssItem({
+      title: `[${n.source}] ${n.title}`,
+      link: n.sourceUrl,
+      section: n.section,
+      pubDate: new Date(n.published + 'T09:00:00Z').toUTCString(),
+      description: n.note || `Publicació oficial de ${n.source} (${n.section}).`,
+    }),
+  );
 
   const xml =
     '<?xml version="1.0" encoding="UTF-8"?>' +
     '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">' +
-    '<channel><title>' +
-    title +
-    '</title><link>' +
-    home +
-    '</link><atom:link href="' +
-    self +
-    '" rel="self" type="application/rss+xml"/>' +
-    '<description>Butlletí veïnal independent i seguiment oficial de ' +
-    esc(t.name) +
-    '</description><language>ca</language>' +
-    [...articleItems, ...radarItems].join('') +
-    '</channel></rss>';
+    `<channel><title>${title}</title><link>${home}</link>` +
+    `<atom:link href="${self}" rel="self" type="application/rss+xml"/>` +
+    `<description>Butlletí veïnal independent i seguiment oficial de ${xmlEscape(t.name)}</description>` +
+    `<language>ca</language>${[...articleItems, ...radarItems].join('')}</channel></rss>`;
 
   return new Response(xml, {
     headers: { 'Content-Type': 'application/rss+xml; charset=utf-8' },

@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field, field_validator
 
-from .editor import Note, history
+from .editor import Note, history, parse_note, resolve_section
 from .store import config, town_dir
 from .taxonomy import SECTIONS, SOURCES, classify, clean_title, norm
 
@@ -126,10 +126,8 @@ def build_novetats(db, town, *, now=None) -> list[dict]:
         seen_urls.add(url)
         seen_keys.add(dedupe_key)
 
-        note_obj = Note.model_validate_json(r["summary"]) if r["summary"] else None
-        section = (
-            note_obj.section if note_obj and note_obj.section in SECTIONS else None
-        ) or routed["section"]
+        note_obj = parse_note(r["summary"])
+        section = resolve_section(routed, note_obj)
         known_match = known.get(url)
         topic = (known_match[1] if known_match else None) or routed["topic"]
 

@@ -1,5 +1,5 @@
 ---
-import { main, towns, type Town } from '../lib/catalog';
+import { homeFor, towns, type Town } from '../lib/catalog';
 import Icon from '../components/Icon.astro';
 import '../styles/fonts.css';
 import '../styles/paper.css';
@@ -29,7 +29,7 @@ const {
 } = Astro.props;
 
 const base = town.base;
-const home = town === main ? '/' : base;
+const home = homeFor(town);
 const brand = town.name + ' en clar';
 const nav = {
   '': 'Portada',
@@ -76,7 +76,11 @@ const ldArray = jsonLd ? (Array.isArray(jsonLd) ? jsonLd : [jsonLd]) : [];
       <link rel="alternate" type="application/rss+xml" title={brand} href={base + 'rss.xml'} />
     )}
     {ldArray.map((node) => (
-      <script is:inline type="application/ld+json" set:html={JSON.stringify(node)} />
+      <script
+        is:inline
+        type="application/ld+json"
+        set:html={JSON.stringify(node).replaceAll('<', '\\u003c')}
+      />
     ))}
   </head>
   <body>
@@ -142,9 +146,10 @@ const ldArray = jsonLd ? (Array.isArray(jsonLd) ? jsonLd : [jsonLd]) : [];
       const printButton = document.querySelector<HTMLButtonElement>('#print');
       if (printButton) printButton.onclick = () => window.print();
 
-      const dialog = document.querySelector<HTMLDialogElement>('#search')!;
-      const input = dialog.querySelector<HTMLInputElement>('input')!;
-      const hits = document.querySelector<HTMLElement>('#hits')!;
+      const dialog = document.querySelector<HTMLDialogElement>('#search');
+      const input = dialog?.querySelector<HTMLInputElement>('input');
+      const hits = document.querySelector<HTMLElement>('#hits');
+      const findBtn = document.querySelector<HTMLButtonElement>('#find');
       const normalize = (s: string) =>
         s
           .toLowerCase()
@@ -160,67 +165,69 @@ const ldArray = jsonLd ? (Array.isArray(jsonLd) ? jsonLd : [jsonLd]) : [];
         text: string;
       }
 
-      let rows: Hit[] = [];
+      if (dialog && input && hits && findBtn) {
+        let rows: Hit[] = [];
 
-      function results() {
-        const q = normalize(input.value).trim().split(/\s+/).filter(Boolean);
-        const matches = (
-          q.length ? rows.filter((r) => q.every((word) => r.text.includes(word))) : rows
-        ).slice(0, 40);
-        hits.replaceChildren();
-        if (!matches.length) {
-          hits.textContent = 'Cap resultat. Prova amb una altra paraula.';
-          return;
-        }
-        for (const r of matches) {
-          const link = document.createElement('a');
-          link.href = r.url;
-          if (r.external) link.rel = 'noopener noreferrer';
-          if (r.meta) {
-            const small = document.createElement('small');
-            small.textContent = r.meta;
-            link.append(small);
+        const results = () => {
+          const q = normalize(input.value).trim().split(/\s+/).filter(Boolean);
+          const matches = (
+            q.length ? rows.filter((r) => q.every((word) => r.text.includes(word))) : rows
+          ).slice(0, 40);
+          hits.replaceChildren();
+          if (!matches.length) {
+            hits.textContent = 'Cap resultat. Prova amb una altra paraula.';
+            return;
           }
-          link.append(document.createTextNode(r.title));
-          hits.append(link);
-        }
-      }
-
-      async function openSearch() {
-        if (!dialog.open) dialog.showModal();
-        input.focus();
-        try {
-          if (!rows.length) {
-            hits.textContent = 'Carregant…';
-            rows = await (await fetch(hits.dataset.src!)).json();
-            rows.forEach((r) => (r.text = normalize(r.text)));
+          for (const r of matches) {
+            const link = document.createElement('a');
+            link.href = r.url;
+            if (r.external) link.rel = 'noopener noreferrer';
+            if (r.meta) {
+              const small = document.createElement('small');
+              small.textContent = r.meta;
+              link.append(small);
+            }
+            link.append(document.createTextNode(r.title));
+            hits.append(link);
           }
-          results();
-        } catch {
-          hits.textContent = 'No s’ha pogut obrir l’índex. Torna-ho a provar.';
-        }
-      }
+        };
 
-      input.oninput = results;
-      document.querySelector<HTMLButtonElement>('#find')!.onclick = openSearch;
-      dialog.addEventListener('click', (event) => {
-        if (event.target === dialog) dialog.close();
-      });
-      document.addEventListener('keydown', (event) => {
-        const target = event.target as HTMLElement | null;
-        const typing =
-          target &&
-          (target.tagName === 'INPUT' ||
-            target.tagName === 'TEXTAREA' ||
-            target.isContentEditable);
-        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-          event.preventDefault();
-          openSearch();
-        } else if (!typing && event.key === '/') {
-          event.preventDefault();
-          openSearch();
-        }
-      });
+        const openSearch = async () => {
+          if (!dialog.open) dialog.showModal();
+          input.focus();
+          try {
+            if (!rows.length && hits.dataset.src) {
+              hits.textContent = 'Carregant…';
+              rows = await (await fetch(hits.dataset.src)).json();
+              rows.forEach((r) => (r.text = normalize(r.text)));
+            }
+            results();
+          } catch {
+            hits.textContent = 'No s’ha pogut obrir l’índex. Torna-ho a provar.';
+          }
+        };
+
+        input.oninput = results;
+        findBtn.onclick = openSearch;
+        dialog.addEventListener('click', (event) => {
+          if (event.target === dialog) dialog.close();
+        });
+        document.addEventListener('keydown', (event) => {
+          const target = event.target as HTMLElement | null;
+          const typing =
+            target &&
+            (target.tagName === 'INPUT' ||
+              target.tagName === 'TEXTAREA' ||
+              target.isContentEditable);
+          if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+            event.preventDefault();
+            openSearch();
+          } else if (!typing && event.key === '/') {
+            event.preventDefault();
+            openSearch();
+          }
+        });
+      }
     </script>
   </body>
 </html>
