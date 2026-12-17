@@ -199,6 +199,23 @@ def _call_provider(
     return response.json()
 
 
+def _select_candidates(
+    candidates: list[tuple[str, str]], max_attempts: int | None
+) -> list[tuple[str, str]]:
+    if max_attempts is None or len(candidates) <= max_attempts:
+        return candidates
+    selected: list[tuple[str, str]] = []
+    seen_providers: set[str] = set()
+    for item in candidates:
+        if item[0] not in seen_providers:
+            seen_providers.add(item[0])
+            selected.append(item)
+    for item in candidates:
+        if item not in selected:
+            selected.append(item)
+    return selected[:max_attempts]
+
+
 def complete_json[T: BaseModel](
     system: str,
     user_content: str,
@@ -218,8 +235,7 @@ def complete_json[T: BaseModel](
         raise RuntimeError(
             "No hi ha cap proveïdor d'IA configurat (GEMINI_API_KEY, OPENROUTER_API_KEY o AI_TOKEN + CF_ACCOUNT_ID)."
         )
-    if max_attempts is not None:
-        candidates = candidates[:max_attempts]
+    candidates = _select_candidates(candidates, max_attempts)
 
     schema = model_cls.model_json_schema()
     tried: list[str] = []

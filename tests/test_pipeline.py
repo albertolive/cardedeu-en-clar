@@ -1088,6 +1088,7 @@ class PipelineTests(TestCase):
             enrich(self.db, "cardedeu")
 
         self.assertEqual(len(calls), 4)
+        self.assertEqual([p for p, _ in calls[:3]], ["gemini", "openrouter", "cloudflare"])
         self.assertEqual(len(self.db.execute("SELECT * FROM rejected_notes WHERE town='cardedeu'")), 1)
         self.assertEqual(len(self.db.execute("SELECT * FROM summaries WHERE town='cardedeu'")), 1)
         usage = self.db.execute("SELECT attempts FROM quota")[0]["attempts"]
