@@ -11,8 +11,8 @@ const optionalText = z.preprocess(
 const source = z.object({ label: text, url });
 const correction = z.object({
   url,
-  title: text.optional(),
-  note: text.optional(),
+  title: text.max(220).optional(),
+  note: text.max(320).optional(),
 });
 
 const feed = source.extend({

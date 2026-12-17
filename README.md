@@ -53,7 +53,7 @@ uv run --frozen python -m pipeline draft cardedeu --month 2026-12
 
 - `.github/workflows/check.yml`: executa Ruff, `astro check`, proves unitàries, prova de dos municipis, compilació i verificació completa d’HTML, SEO, capçaleres, enllaços, imatges, RSS i sitemap.
 - `.github/workflows/sync.yml`: cron diari a les 05:17 UTC (i execució manual). Requereix emmagatzematge persistent Cloudflare D1 (`D1_TOKEN`, `CF_ACCOUNT_ID` i `D1_DATABASE_ID`) per recollir fonts oficials, conservar l’històric davant caigudes parcials, actualitzar `novetats.json`, validar la compilació i fer `commit` a `main` només quan hi ha novetats.
-- `.github/workflows/deploy.yml`: compila el web estàtic i el desplega a Cloudflare Workers Static Assets (`wrangler.jsonc`) en cada actualització de `main` o després del cron diari quan `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` i la variable de repositori `SITE_URL` (origen HTTPS de producció) són configurats. Sense credencials de Cloudflare, només valida la compilació.
+- `.github/workflows/deploy.yml`: compila el web estàtic i el desplega a Cloudflare Workers Static Assets (`wrangler.jsonc`) en cada actualització de `main` o després del cron diari quan `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` i la variable de repositori `SITE_URL` (origen HTTPS de producció) són configurats. Sense credencials de Cloudflare, només executa les comprovacions (`astro check`, compilació i `check_site.py`).
 
 ## Mailrelay
 

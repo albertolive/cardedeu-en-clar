@@ -308,12 +308,19 @@ class PipelineTests(TestCase):
         self.assertFalse(is_public("Llista definitiva d’admesos i exclosos"))
         self.assertFalse(is_public("Relació provisional d'aspirants admesos i exclosos"))
         self.assertFalse(is_public("Resultats de la 1a prova del procés selectiu"))
+        self.assertFalse(is_public("Resultats de la prova del procés selectiu"))
         self.assertFalse(is_public("Resultats valoració de mèrits"))
+        self.assertFalse(is_public("Resultats de l’entrevista del procés selectiu"))
+        self.assertFalse(is_public("Convocatòria de proves de la borsa de treball"))
+        self.assertFalse(is_public("Convocatòria d’una prova pràctica"))
+        self.assertFalse(is_public("Convocatòria de l’entrevista personal"))
         self.assertFalse(is_public("Canvi de titularitat del nínxol 14 del cementiri"))
         self.assertTrue(is_public("Horari d'obertura del cementiri municipal per Tots Sants"))
         self.assertTrue(is_public("Bases reguladores del procés selectiu d'arquitecte/a"))
         self.assertTrue(is_public("Convocatòria del procés selectiu de borsa de treball"))
         self.assertTrue(is_public("Resultats de la consulta pública del POUM"))
+        self.assertTrue(is_public("Resultats de la prova esportiva popular"))
+        self.assertTrue(is_public("Resultats de l’entrevista oberta al veïnat"))
         self.assertTrue(is_public("Ordenança de gestió dels residus municipals"))
         self.assertFalse(
             classify("Anunci del tauler", "Llista provisional de persones admeses")["public"]
@@ -478,6 +485,11 @@ class PipelineTests(TestCase):
             corrected["title"], "Aprovació inicial de l’ordenança (correcció verificada)"
         )
         self.assertEqual(corrected["note"], "El text signat correspon a l’aprovació inicial.")
+        from pipeline.publish import _fit_text
+
+        long_note = _fit_text("paraula " * 60, 320)
+        self.assertLessEqual(len(long_note), 320)
+        self.assertTrue(long_note.endswith("…"))
 
     def test_active_deadlines_survive_news_cap(self):
         save_meta(
@@ -573,3 +585,5 @@ class PipelineTests(TestCase):
         self.assertNotIn("AI_TOKEN", html)
         with self.assertRaises(ValueError):
             newsletter("cardedeu", "2026-12", "javascript:alert()")
+        with self.assertRaises(ValueError):
+            newsletter("cardedeu", "2026-12", "https://:secret@example.org")

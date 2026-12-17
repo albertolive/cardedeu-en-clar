@@ -44,7 +44,7 @@ jobs:
           from urllib.parse import urlsplit
           site = os.environ.get("SITE_URL", "").strip()
           p = urlsplit(site)
-          if p.scheme != "https" or not p.hostname or p.path not in ("", "/") or p.query or p.fragment or p.username:
+          if p.scheme != "https" or not p.hostname or p.path not in ("", "/") or p.query or p.fragment or p.username is not None or p.password is not None:
               raise SystemExit("Configura la variable SITE_URL amb l'origen HTTPS de producció abans de desplegar.")
           PY
       - run: npm ci && uv sync --frozen

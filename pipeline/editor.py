@@ -280,7 +280,8 @@ def newsletter(town, month, site):
         or parts.path not in ("", "/")
         or parts.query
         or parts.fragment
-        or parts.username
+        or parts.username is not None
+        or parts.password is not None
     ):
         raise ValueError("Cal una arrel HTTPS a SITE_URL")
     if not re.fullmatch(r"\d{4}-\d{2}", month):

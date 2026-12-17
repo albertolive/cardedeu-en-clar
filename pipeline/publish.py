@@ -91,11 +91,11 @@ def _factual_note(row, expires: str | None) -> str | None:
     return text if text and is_public(text) else None
 
 
-def _fit_title(title: str, limit: int = 220) -> str:
-    if len(title) <= limit:
-        return title
-    cut = title[: limit - 1].rsplit(" ", 1)[0].rstrip(" ,;:-")
-    return (cut or title[: limit - 1]) + "…"
+def _fit_text(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    cut = text[: limit - 1].rsplit(" ", 1)[0].rstrip(" ,;:-")
+    return (cut or text[: limit - 1]) + "…"
 
 
 def build_novetats(db, town, *, now=None) -> list[dict]:
@@ -175,14 +175,14 @@ def build_novetats(db, town, *, now=None) -> list[dict]:
         topic = (known_match[1] if known_match else None) or routed["topic"]
         note = _factual_note(r, expires)
         if corr and corr.get("note"):
-            corr_note = corr["note"].strip()
+            corr_note = _fit_text(corr["note"].strip(), 320)
             if corr_note and is_public(corr_note):
                 note = corr_note
 
         items.append(
             NovetatItem(
                 id=sha256(url.encode()).hexdigest()[:16],
-                title=_fit_title(display_title),
+                title=_fit_text(display_title, 220),
                 source=source,
                 sourceUrl=url,
                 section=section,

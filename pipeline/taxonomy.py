@@ -58,7 +58,7 @@ PRIVATE_PATTERNS = (
         re.IGNORECASE,
     ),
     re.compile(
-        r"\bresultat(?:s)?\s+(?:(?:de\s+(?:la\s+|les\s+|l'|els\s+)?|del\s+)?)?(?:valoracio(?:ns)?|merits|proves|prova|1a\s+prova|2a\s+prova|3a\s+prova|entrevista|proces\s+selectiu)\b",
+        r"\bresultat(?:s)?\s+(?:(?:de\s+(?:la\s+|les\s+|l'|els\s+)?|del\s+)?(?:valoracio(?:ns)?|merits|1a\s+prova|2a\s+prova|3a\s+prova|proces\s+selectiu)|(?:de\s+(?:la\s+|les\s+|l'|els\s+)?|del\s+)?(?:prov(?:a|es)|entrevista)\s+(?:del\s+)?proces\s+selectiu)\b",
         re.IGNORECASE,
     ),
     re.compile(r"\bproposta\s+(?:de\s+)?nomenament\b", re.IGNORECASE),
@@ -66,7 +66,7 @@ PRIVATE_PATTERNS = (
     re.compile(r"\batorgar\s+i\s+desestimar\b", re.IGNORECASE),
     re.compile(r"\bcomptabilitzacio\s+de\s+despeses\b", re.IGNORECASE),
     re.compile(
-        r"\bconvocatoria\s+(?:de\s+la\s+|d')?(?:prova|1a\s+prova|2a\s+prova|3a\s+prova|entrevista)\b",
+        r"\bconvocatoria\s+(?:(?:de\s+(?:la\s+|les\s+|l'|els\s+|una\s+|un\s+)?|d'(?:una\s+)?)?)(?:prov(?:a|es)|1a\s+prova|2a\s+prova|3a\s+prova|entrevista)\b",
         re.IGNORECASE,
     ),
 )
