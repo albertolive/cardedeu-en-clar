@@ -1,0 +1,19 @@
+---
+import { getImage } from 'astro:assets';
+import vila from '../art/vila.png';
+import temes from '../art/temes.png';
+import type { Article } from '../lib/catalog';
+interface Props {
+  art: Article['art'];
+  large?: boolean;
+}
+const { art, large } = Astro.props;
+const panorama = art === 'vila';
+const image = art && (await getImage({ src: panorama ? vila : temes, format: 'webp', quality: 86 }));
+---
+
+{image && (
+  <div class:list={['art', art, { large }]}>
+    <img src={image.src} alt="" decoding="async" loading={large ? 'eager' : 'lazy'} />
+  </div>
+)}

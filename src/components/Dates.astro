@@ -1,0 +1,89 @@
+---
+import { nice, shortMonth, type Town } from '../lib/catalog';
+import Icon from './Icon.astro';
+interface Props {
+  town: Town;
+  compact?: boolean;
+}
+const { town, compact = false } = Astro.props;
+---
+
+<div data-deadlines data-zone={town.timezone} data-compact={String(compact)}>
+  {!compact && (
+    <div class="filters">
+      <button class="on" data-status="future">
+        En curs i propers
+      </button>
+      <button data-status="past">Finalitzats</button>
+    </div>
+  )}
+  {town.dates.map((d) => (
+    <div class="date-row" data-end={d.end} data-start={d.start}>
+      <time datetime={d.end}>
+        <b>{d.end.slice(-2)}</b>
+        {shortMonth(d.end)}
+      </time>
+      <div>
+        {!compact && (
+          <small>
+            {d.start && d.start !== d.end
+              ? 'Del ' + nice(d.start) + ' al ' + nice(d.end)
+              : d.start
+                ? nice(d.end)
+                : 'Fins al ' + nice(d.end)}
+          </small>
+        )}
+        <a class="dtitle" href={town.base + 'articles/' + d.article + '/'}>
+          {d.title}
+        </a>
+        {!compact && (
+          <>
+            <p>{d.detail}</p>
+            <a class="more" href={d.url}>
+              Consulta el tràmit o avís <Icon name="ext" size={14} />
+            </a>
+          </>
+        )}
+      </div>
+      {compact && <Icon name="ext" size={15} />}
+    </div>
+  ))}
+  <p class="empty" hidden>
+    No hi ha dates en aquesta selecció. Consulta també les{' '}
+    <a href={town.base + 'fonts/'}>fonts oficials</a>.
+  </p>
+</div>
+<script>
+  for (const wrap of document.querySelectorAll<HTMLElement>('[data-deadlines]')) {
+    const compact = wrap.dataset.compact === 'true';
+    const rows = Array.from(wrap.querySelectorAll<HTMLElement>('.date-row'));
+    const buttons = wrap.querySelectorAll<HTMLButtonElement>('button');
+    let past = false;
+    function update() {
+      const today = new Intl.DateTimeFormat('sv-SE', { timeZone: wrap.dataset.zone }).format();
+      let count = 0;
+      for (const row of rows) {
+        const expired = row.dataset.end! < today;
+        const show = expired === past && (!compact || count < 4);
+        row.hidden = !show;
+        if (show) count++;
+      }
+      wrap.querySelector<HTMLElement>('.empty')!.hidden = !!count;
+      buttons.forEach((b) => {
+        const on = (b.dataset.status === 'past') === past;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', String(on));
+      });
+    }
+    buttons.forEach(
+      (b) =>
+        (b.onclick = () => {
+          past = b.dataset.status === 'past';
+          update();
+        }),
+    );
+    update();
+    document.addEventListener('visibilitychange', update);
+    setInterval(update, 60000);
+  }
+</script>

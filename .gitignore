@@ -1,0 +1,12 @@
+node_modules/
+.astro/
+dist/
+.venv/
+.ruff_cache/
+__pycache__/
+*.sqlite*
+var/
+.env*
+!.env.example
+.wrangler/
+.DS_Store

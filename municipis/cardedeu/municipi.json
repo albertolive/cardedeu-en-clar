@@ -1,0 +1,64 @@
+{
+  "name": "Cardedeu",
+  "region": "Vallès Oriental",
+  "timezone": "Europe/Madrid",
+  "newsletter": null,
+  "feeds": [
+    {
+      "label": "Notícies",
+      "url": "https://www.cardedeu.cat/rss/11",
+      "kind": "rss"
+    },
+    {
+      "label": "Avisos",
+      "url": "https://www.cardedeu.cat/rss/13",
+      "kind": "rss"
+    },
+    {
+      "label": "Publicacions",
+      "url": "https://www.cardedeu.cat/rss/14",
+      "kind": "rss"
+    },
+    {
+      "label": "Participació del POUM",
+      "url": "https://www.cardedeu.cat/temes/planejament-i-gestio-urbanistica/poum-en-tramit/noticies-calendari-i-participacio-ciutadana",
+      "kind": "page"
+    },
+    {
+      "label": "Ordenances fiscals",
+      "url": "https://www.cardedeu.cat/ajuntament/1861-informacio-municipal/normativa-ordenances-i-reglaments/ordenances-fiscals",
+      "kind": "page"
+    },
+    {
+      "label": "Ordenances municipals",
+      "url": "https://www.cardedeu.cat/ajuntament/1861-informacio-municipal/normativa-ordenances-i-reglaments/ordenances-municipals",
+      "kind": "page"
+    }
+  ],
+  "manual": [
+    {
+      "label": "Tauler d’edictes",
+      "url": "https://tauler.seu.cat/inici.do?idens=804620002"
+    },
+    {
+      "label": "Butlletí Oficial de la Província de Barcelona",
+      "url": "https://bop.diba.cat/cercador-butlletins"
+    },
+    {
+      "label": "Diari Oficial de la Generalitat",
+      "url": "https://dogc.gencat.cat/ca/inici/"
+    },
+    {
+      "label": "Registre de planejament urbanístic",
+      "url": "https://dtes.gencat.cat/rpucportal/"
+    },
+    {
+      "label": "Actes del Ple de 2026",
+      "url": "https://www.cardedeu.cat/ajuntament/ple-municipal/actes-del-ple/actes-del-ple-2026"
+    },
+    {
+      "label": "Convocatòries del Ple de 2026",
+      "url": "https://www.cardedeu.cat/ajuntament/ple-municipal/convocatories-del-ple-i-ordre-del-dia/2026-convocatories"
+    }
+  ]
+}

@@ -1,0 +1,313 @@
+{
+  "date": "2026-12-17",
+  "number": "00",
+  "title": "El futur del poble, a debat",
+  "pilot": true,
+  "pdf": "/pdf/cardedeu-2026-12.pdf",
+  "articles": [
+    {
+      "slug": "poum",
+      "section": "Urbanisme",
+      "topic": "El nou POUM",
+      "title": "Com vols que creixi Cardedeu?",
+      "summary": "El Ple ha aprovat com podrà participar el veïnat en el nou pla urbanístic. T’expliquem què s’ha decidit, què queda obert i com hi pots dir la teva.",
+      "paragraphs": [
+        "Per on vas a peu a l’escola? On trobes a faltar un pas segur? Quin espai obert voldries conservar? Aquestes preguntes tenen lloc en el debat sobre el pla d’ordenació urbanística municipal, el POUM. És el pla que marca on es pot construir, quins terrenys es protegeixen i on es reserva espai per a equipaments.",
+        "El 26 de novembre el Ple va aprovar el programa de participació ciutadana de la primera fase del pla. Les decisions sobre què es podrà fer a cada terreny continuen pendents.",
+        "El programa preveu una enquesta i tallers per identificar problemes i comparar alternatives. Per preparar una proposta, apunta el lloc exacte, què hi passa i a qui afecta. Consulta les convocatòries a l’espai del POUM.",
+        "Hi ha una altra consulta sobre el reglament del consell que farà propostes. El decret dona un mes des de l’endemà de la publicació al tauler, mentre que l’annex esmenta el web. No hem pogut confirmar la data límit."
+      ],
+      "follow": "Caldrà veure quan s’obren els tallers i com es respon a les propostes del veïnat. També hi seguirem el debat sobre la Serreta.",
+      "sources": [
+        {
+          "label": "Acord del Ple · expedient 2026/2615",
+          "url": "https://www.cardedeu.cat/media/repository/Urbanisme/POUM_EN_TRaMIT/ANUNCI.pdf"
+        },
+        {
+          "label": "Programa de participació · pàg. 24",
+          "url": "https://www.cardedeu.cat/media/repository/Urbanisme/POUM_EN_TRaMIT/Avanc_del_POUM_Programa_de_Participacio_Ciutadana.pdf#page=24"
+        },
+        {
+          "label": "Calendari i participació",
+          "url": "https://www.cardedeu.cat/temes/planejament-i-gestio-urbanistica/poum-en-tramit/noticies-calendari-i-participacio-ciutadana"
+        },
+        {
+          "label": "Consulta del consell · pàg. 1 i 4",
+          "url": "https://www.cardedeu.cat/media/repository/Urbanisme/POUM_EN_TRaMIT/DECRET_CONSULTA_PUBLICA.pdf"
+        },
+        {
+          "label": "Tauler oficial",
+          "url": "https://tauler.seu.cat/inici.do?idens=804620002"
+        }
+      ],
+      "art": "vila"
+    },
+    {
+      "slug": "serreta",
+      "section": "Territori",
+      "topic": "La Serreta",
+      "title": "Què se n’ha fet, de la Serreta?",
+      "summary": "Què implica la moció aprovada a l’octubre per preservar el parc i estudiar altres ubicacions per a habitatge social?",
+      "paragraphs": [
+        "El Ple del 29 d’octubre va aprovar una moció d’ERC i la CUP a proposta de la plataforma veïnal Salvem la Serreta. Demana preservar el parc i estudiar altres indrets per a habitatge social.",
+        "El text presentat demana comparar terrenys i explicar per què es tria o es descarta cada lloc. Entre els criteris hi ha el cost, l’accés als serveis, l’impacte ambiental i l’ús que ja fa el veïnat de cada espai.",
+        "La moció proposa revisar quins usos permet el planejament a la Serreta. Per saber què s’hi podrà construir, caldrà comprovar els canvis que s’aprovin als plànols i a les normes urbanístiques."
+      ],
+      "follow": "S’ha publicat la comparació dels terrenys? Com podrà participar el veïnat en la comissió proposada? Els documents consultats no permeten donar-ho per resolt.",
+      "sources": [
+        {
+          "label": "Resultat del Ple del 29 d’octubre",
+          "url": "https://www.cardedeu.cat/ajuntament/ple-municipal/informacio-del-desenvolupament-del-ple/2452-any-2026/octubre-2026"
+        },
+        {
+          "label": "Moció presentada · pàg. 4 i 5",
+          "url": "https://www.cardedeu.cat/media/repository/noticies/acordsple/20261029/09_PROPOSTA.pdf#page=4"
+        },
+        {
+          "label": "POUM en tràmit",
+          "url": "https://www.cardedeu.cat/temes/planejament-i-gestio-urbanistica/poum-en-tramit/"
+        }
+      ],
+      "art": "parc"
+    },
+    {
+      "slug": "la-granada",
+      "section": "Educació",
+      "topic": "Escoles bressol",
+      "title": "Com demanar plaça a La Granada",
+      "summary": "La nova escola bressol obrirà el 18 de gener. La preinscripció és del 22 al 29 de desembre i tindrà una llista d’espera pròpia.",
+      "paragraphs": [
+        "Si la criatura va néixer el 28 de setembre de 2026 o abans, pots presentar la sol·licitud. La llista d’espera és independent de la de Can Serra i Els Daus.",
+        "El conveni fixa en 107 el màxim d’infants que hi poden anar alhora. L’oferta real de places es publicarà el 21 de desembre. Aquell dia també s’hi faran visites amb inscripció prèvia.",
+        "Pots fer la preinscripció en línia o demanar cita al 93 844 41 40. Revisa la puntuació el 30 de desembre. Si hi ha cap error, pots reclamar del 31 de desembre al 3 de gener."
+      ],
+      "follow": "Consulta el llistat final el 8 de gener. La matrícula està prevista del 8 al 13 de gener de 2027.",
+      "sources": [
+        {
+          "label": "Calendari i visites",
+          "url": "https://www.cardedeu.cat/temes/educacio/proces-dadmissio-extraordinari-emb-la-granada"
+        },
+        {
+          "label": "Sol·licitud de preinscripció",
+          "url": "https://escolabressol.cardedeu.cat/preinscripcio_noucentre"
+        },
+        {
+          "label": "Llistes d’espera",
+          "url": "https://www.cardedeu.cat/actualitat/noticies/inauguracio-de-lescola-bressol-municipal-la-granada-dissabte-19-de-desembre-a-les-12-h.html"
+        },
+        {
+          "label": "Conveni · pàg. 9",
+          "url": "https://www.cardedeu.cat/media/repository/noticies/acordsple/20261222/08_PROPOSTA.pdf#page=9"
+        },
+        {
+          "label": "Criteris de la Generalitat",
+          "url": "https://preinscripcio.gencat.cat/ca/estudis/infantil-0-3/informat/criteris-assignacio/"
+        }
+      ],
+      "art": "escola"
+    },
+    {
+      "slug": "pressupost",
+      "section": "Diners públics",
+      "topic": "Pressupost municipal",
+      "title": "On aniran els diners del 2027?",
+      "summary": "El 22 de desembre es debat un pressupost de 31,2 milions d’euros per a l’Ajuntament. Quina part es preveu dedicar a inversions?",
+      "paragraphs": [
+        "El Ple es podrà seguir a les 18 h a Televisió de Cardedeu i al canal de YouTube dels plens. La proposta de despesa de l’Ajuntament és de 31.215.000 €. D’aquests, 2.565.900 € es destinarien a inversions.",
+        "La taula també inclou 3.253.569,63 € de l’empresa municipal C10. Si sumes els dos imports de despesa, obtens 34.468.569,63 €. Per comparar anys cal mirar la mateixa columna.",
+        "Si el Ple dona el primer vistiplau, la proposta preveu quinze dies d’exposició pública. Sense reclamacions, l’acord esdevindrà definitiu."
+      ],
+      "follow": "Falta comprovar el resultat de la votació i l’anunci oficial abans d’indicar un termini per reclamar.",
+      "sources": [
+        {
+          "label": "Ordre del dia",
+          "url": "https://www.cardedeu.cat/actualitat/noticies/ple-municipal-extraordinari-el-dimarts-22-de-desembre-18-h.html"
+        },
+        {
+          "label": "Pressupost · pàg. 2 i 4",
+          "url": "https://www.cardedeu.cat/media/repository/noticies/acordsple/20261222/01_PROPOSTA.pdf#page=2"
+        },
+        {
+          "label": "Butlletí oficial de la província",
+          "url": "https://bop.diba.cat/cercador-butlletins"
+        }
+      ],
+      "art": "diners"
+    },
+    {
+      "slug": "mobles",
+      "section": "Ordenances",
+      "topic": "Gestió dels residus",
+      "title": "Si canvio el sofà, qui em recull el vell?",
+      "summary": "La fitxa del servei i la proposta d’ordenança difereixen sobre els comerços. Què pots fer abans de treure un moble al carrer?",
+      "paragraphs": [
+        "La fitxa municipal diu que els particulars poden trucar al 673 83 90 95 per acordar la recollida gratuïta. Cal indicar què es vol retirar i treure-ho la nit abans del dia acordat.",
+        "La fitxa, actualitzada el 2023, exclou els comerços. L’article 26 de la proposta presentada al Ple de novembre els inclou. El text també exclou baixar els mobles del pis."
+      ],
+      "follow": "Abans de deixar res al carrer, confirma amb el servei si t’ho recolliran. Falta verificar el text definitiu i quan entra en vigor.",
+      "sources": [
+        {
+          "label": "Fitxa de la recollida",
+          "url": "https://www.cardedeu.cat/serveis-i-tramits/serveis/recollida-de-voluminosos-a-domicili-trastos-vells-i-andromines.html"
+        },
+        {
+          "label": "Proposta · article 26, pàg. 67",
+          "url": "https://www.cardedeu.cat/media/repository/noticies/acordsple/20261126/02_PROPOSTA.pdf#page=67"
+        }
+      ],
+      "art": null
+    },
+    {
+      "slug": "cures",
+      "section": "Cures",
+      "topic": "Atenció domiciliària",
+      "title": "Quant costarà l’ajuda a domicili?",
+      "summary": "El Ple debatrà les tarifes del servei per al 2027. Quin import correspondrà a les famílies?",
+      "paragraphs": [
+        "La proposta fixa 29,76 € per hora d’atenció personal i 27,51 € per hora de neteja en horari ordinari. Dues hores d’atenció personal en horari ordinari sumarien 59,52 € segons aquesta tarifa.",
+        "Amb aquest acord sol no es pot saber quina part pagaria una família. Per calcular l’aportació que et correspondria, pregunta a Serveis Socials."
+      ],
+      "follow": "El punt és a l’ordre del dia del 22 de desembre. Comprovarem si el Ple hi introdueix canvis.",
+      "sources": [
+        {
+          "label": "Proposta de tarifes · pàg. 2",
+          "url": "https://www.cardedeu.cat/media/repository/noticies/acordsple/20261222/06_PROPOSTA.pdf#page=2"
+        },
+        {
+          "label": "Ordre del dia",
+          "url": "https://www.cardedeu.cat/actualitat/noticies/ple-municipal-extraordinari-el-dimarts-22-de-desembre-18-h.html"
+        }
+      ],
+      "art": null
+    },
+    {
+      "slug": "vot",
+      "section": "Participació",
+      "topic": "Eleccions municipals",
+      "title": "Tinc nacionalitat estrangera. Puc votar?",
+      "summary": "Els requisits i les dates canvien segons la nacionalitat. Comprova quin tràmit et correspon.",
+      "paragraphs": [
+        "Si tens nacionalitat d’un altre país de la UE, comprova si ja has manifestat la voluntat de votar a Espanya. Si et cal fer el tràmit, tens fins al 30 de desembre. Si ja el vas fer i mantens els requisits, no cal repetir-lo.",
+        "Si el teu país té un acord de reciprocitat, cal sol·licitar la inscripció per a aquestes eleccions fins al 15 de gener de 2027. Els anys de residència exigits varien segons el país."
+      ],
+      "follow": "En tots dos casos has d’estar empadronat a Cardedeu i tenir 18 anys el dia de les eleccions. Consulta la llista de països i la resta de condicions.",
+      "sources": [
+        {
+          "label": "Requisits, terminis i accés als tràmits",
+          "url": "https://www.cardedeu.cat/actualitat/avisos/informacio-sobre-els-tramits-perque-les-persones-estrangeres-puguin-votar-a-les-eleccions-municipals-de-2027.html"
+        }
+      ],
+      "art": null
+    },
+    {
+      "slug": "esport",
+      "section": "Infància",
+      "topic": "Esport segur",
+      "title": "A qui pot recórrer una família al club?",
+      "summary": "La guia presentada als clubs inclou el ciberassetjament i els tractes humiliants.",
+      "paragraphs": [
+        "Si al xat d’un equip es ridiculitza un infant, qui l’escoltarà i com es protegirà la seva intimitat? La primera pregunta que pots fer al club és qui és la persona referent de protecció i com s’hi contacta.",
+        "La guia demana escoltar sense jutjar, evitar interrogatoris repetits i tractar els fets amb confidencialitat."
+      ],
+      "follow": "Per demanar orientació a la Regidoria d’Esports, truca al 93 846 20 54.",
+      "sources": [
+        {
+          "label": "Presentació del protocol",
+          "url": "https://www.cardedeu.cat/actualitat/noticies/es-presenta-el-protocol-per-a-la-prevencio-i-labordatge-de-les-violencies-en-lambit-esportiu.html"
+        },
+        {
+          "label": "Guia per als clubs · pàg. 5–15",
+          "url": "https://www.cardedeu.cat/media/repository/noticies/documents/Resum_Protocol.pdf#page=5"
+        }
+      ],
+      "art": null
+    },
+    {
+      "slug": "feina",
+      "section": "Ocupació",
+      "topic": "La Mongia",
+      "title": "Formació per treballar en l’atenció a persones dependents",
+      "summary": "La Mongia ofereix 20 places per a un curs de 510 hores amb pràctiques.",
+      "paragraphs": [
+        "El curs està previst del 18 de gener al 18 de juny de 2027, de 9.30 a 14.30 h. Inclou tallers de currículum i de certificat digital."
+      ],
+      "follow": "Per saber si encara hi ha places truca al 93 841 88 14 de 9 a 14 h o escriu per WhatsApp al 617 40 55 62.",
+      "sources": [
+        {
+          "label": "Informació i formulari",
+          "url": "https://www.cardedeu.cat/actualitat/noticies/obertes-les-inscripcions-per-al-curs-datencio-sociosanitaria-a-persones-dependents.html"
+        }
+      ],
+      "art": null
+    },
+    {
+      "slug": "rieres",
+      "section": "Medi ambient",
+      "topic": "Arbres i rieres",
+      "title": "On hi haurà més ombra i què fan a la riera?",
+      "summary": "Es preveu plantar 50 arbres en quatre espais i uns 60 més als carrers fins al gener.",
+      "paragraphs": [
+        "Els quatre espais són el parc del Molí, la plaça Martí i Pol, el parc Bellavista i la plaça Josep Casademunt.",
+        "A la riera de Vallforners, de l’avinguda de Sant Hilari fins a la via del tren, es reparen els marges amb malles de fibra de coco i plantes. Al Torrent Llibre reforcen uns 881 metres del marge dret entre la via del tren i el carrer del Pi."
+      ],
+      "follow": "Al marge esquerre del Torrent Llibre caldrà estudiar si convé eixamplar el torrent abans d’intervenir-hi.",
+      "sources": [
+        {
+          "label": "Plantació",
+          "url": "https://www.cardedeu.cat/actualitat/noticies/mes-arbres-a-carrers-i-places-de-cardedeu.html"
+        },
+        {
+          "label": "Vallforners",
+          "url": "https://www.cardedeu.cat/actualitat/noticies/cardedeu-restaura-els-trams-malmesos-de-la-riera-de-vallforners-amb-tecniques-de-bioenginyeria-fluvial.html"
+        },
+        {
+          "label": "Torrent Llibre",
+          "url": "https://www.cardedeu.cat/actualitat/noticies/reparacio-dels-danys-dels-aiguats-doctubre-al-torrent-llibre.html"
+        }
+      ],
+      "art": null
+    },
+    {
+      "slug": "cubells",
+      "section": "Serveis",
+      "topic": "Gestió dels residus",
+      "title": "Quan s’han de treure els cubells per festes?",
+      "summary": "El calendari de Nadal i Reis canvia segons la zona i el tipus de recollida.",
+      "paragraphs": [
+        "A les zones verda i groga, els dies 24 i 31 de desembre els cubells s’han de quedar a casa. El 5 de gener no se’n treuen a cap de les tres zones.",
+        "El 6 de gener es recull la resta a les zones verda i groga. A la blava es recullen l’orgànica i els envasos."
+      ],
+      "follow": "Els comerços tenen calendaris específics. Consulta el que et correspon.",
+      "sources": [
+        {
+          "label": "Calendaris per zones i comerços",
+          "url": "https://www.cardedeu.cat/actualitat/noticies/recollida-porta-a-porta-especial-festes-nadal-i-reis-20262027.html"
+        }
+      ],
+      "art": null
+    },
+    {
+      "slug": "cultura",
+      "section": "Cultura",
+      "topic": "Agenda cultural",
+      "title": "Una nit de música i una mirada als afores",
+      "summary": "Dues propostes per acostar-se a la cultura del poble.",
+      "paragraphs": [
+        "El 23 de desembre, el Cant de la Sibil·la a Santa Maria, a les 21.30 i a les 22.30 h. Entrades de 8 i 10 €. Comprova’n la disponibilitat.",
+        "Fins al 24 de maig de 2027, al Museu Arxiu Tomàs Balvey, l’exposició «Els afores, invisibles com incendis» explora els límits entre el camp i el poble."
+      ],
+      "follow": "Consulta els horaris del museu abans d’anar-hi.",
+      "sources": [
+        {
+          "label": "El Cant de la Sibil·la",
+          "url": "https://www.cardedeu.cat/actualitat/noticies/el-cant-de-la-sibilla-es-consolida-a-cardedeu-amb-una-doble-funcio-el-23-de-desembre.html"
+        },
+        {
+          "label": "Exposició del Museu",
+          "url": "https://www.cardedeu.cat/actualitat/noticies/els-afores-invisibles-com-incendis-nova-exposicio-del-cicle-cardedeu-arts-visuals-del-museu.html"
+        }
+      ],
+      "art": null
+    }
+  ]
+}

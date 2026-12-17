@@ -1,0 +1,22 @@
+---
+import { nice, type Article, type Town } from '../lib/catalog';
+import Icon from './Icon.astro';
+interface Props {
+  town: Town;
+  items: Article[];
+}
+const { town, items } = Astro.props;
+---
+
+{items.map((item) => (
+  <a class="listing" href={town.base + 'articles/' + item.key + '/'}>
+    <div>
+      <small>
+        {item.section} · {nice(item.date)}
+      </small>
+      <h3>{item.title}</h3>
+      <p>{item.summary}</p>
+    </div>
+    <Icon name="arrow" size={22} />
+  </a>
+))}

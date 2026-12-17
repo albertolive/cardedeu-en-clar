@@ -1,0 +1,70 @@
+---
+import { month, type Town } from '../lib/catalog';
+import Art from './Art.astro';
+import Dates from './Dates.astro';
+import List from './List.astro';
+import Icon from './Icon.astro';
+interface Props {
+  town: Town;
+}
+const { town } = Astro.props;
+const issue = town.editions[0];
+const [lead, ...rest] = issue.articles;
+const link = town.base + 'edicions/' + issue.key + '/';
+---
+
+<div class="issuebar">
+  <div>
+    <i></i>
+    <b>Núm. {issue.number}</b>
+    <span>/</span>
+    <strong>{month(issue.date)}</strong>
+    {issue.pilot && <em>Edició pilot</em>}
+  </div>
+  {issue.pdf && (
+    <a href={issue.pdf} download>
+      <Icon name="download" size={16} /> <span>Descarrega el </span>PDF
+    </a>
+  )}
+</div>
+<div class="front">
+  <a href={town.base + 'articles/' + lead.key + '/'} class="lead">
+    <Art art={lead.art} large />
+    <small>
+      {lead.section} <span>El tema del mes</span>
+    </small>
+    <h1>{lead.title}</h1>
+    <p>{lead.summary}</p>
+    <span class="more">
+      Llegeix l’article <Icon name="arrow" />
+    </span>
+  </a>
+  <aside>
+    <h2>
+      <Icon name="calendar" size={26} /> Dates clau
+    </h2>
+    <Dates town={town} compact />
+    <a class="more" href={town.base + 'terminis/'}>
+      Tots els terminis <Icon name="arrow" />
+    </a>
+  </aside>
+</div>
+<div class="subhead">
+  <h2>També en aquest número</h2>
+  <a href={link} class="more">
+    Edició sencera <Icon name="arrow" />
+  </a>
+</div>
+<div class="cards">
+  {rest.slice(0, 3).map((item) => (
+    <a href={town.base + 'articles/' + item.key + '/'}>
+      <Art art={item.art} />
+      <small>{item.section}</small>
+      <h3>{item.title}</h3>
+      <p>{item.summary}</p>
+    </a>
+  ))}
+</div>
+<div class="all">
+  <List town={town} items={rest.slice(3)} />
+</div>

@@ -1,0 +1,40 @@
+---
+import { idFor, nice, type Article, type Town } from '../lib/catalog';
+import Art from './Art.astro';
+import Icon from './Icon.astro';
+interface Props {
+  town: Town;
+  item: Article;
+  full?: boolean;
+}
+const { town, item, full } = Astro.props;
+const Heading = full ? 'h1' : 'h2';
+---
+
+<article class="story" id={item.slug}>
+  <small>
+    {item.section} &nbsp; / &nbsp; {nice(item.date)}
+  </small>
+  <Heading>{item.title}</Heading>
+  <p class="intro">{item.summary}</p>
+  {full && <Art art={item.art} large />}
+  {item.paragraphs.map((p) => (
+    <p>{p}</p>
+  ))}
+  <blockquote>
+    <small>Per tenir en compte</small>
+    {item.follow}
+  </blockquote>
+  <div class="sources">
+    <strong>Fonts i documents</strong>
+    {item.sources.map((s) => (
+      <a href={s.url}>
+        {s.label}
+        <Icon size={14} name="ext" />
+      </a>
+    ))}
+  </div>
+  <a class="more" href={town.base + 'temes/' + idFor(item.topic) + '/'}>
+    Dossier · {item.topic} <Icon name="arrow" />
+  </a>
+</article>

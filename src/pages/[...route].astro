@@ -1,0 +1,332 @@
+---
+import { towns, main, idFor, nice, type Town } from '../lib/catalog';
+import Icon from '../components/Icon.astro';
+import Home from '../components/Home.astro';
+import List from '../components/List.astro';
+import Dates from '../components/Dates.astro';
+import Story from '../components/Story.astro';
+import '@fontsource-variable/dm-sans';
+import '@fontsource-variable/source-serif-4';
+import '../styles/paper.css';
+export function getStaticPaths() {
+  return towns.flatMap((t) => {
+    const paths = [
+      '',
+      'edicions',
+      'terminis',
+      'temes',
+      'fonts',
+      'butlleti',
+      ...t.editions.map((e) => 'edicions/' + e.key),
+      ...t.articles.map((a) => 'articles/' + a.key),
+      ...t.topics.map((topic) => 'temes/' + idFor(topic)),
+    ];
+    const pages = paths.map((path) => ({
+      params: { route: path ? t.id + '/' + path : (t.id as string | undefined) },
+      props: { id: t.id, path },
+    }));
+    if (t === main) pages.push({ params: { route: undefined }, props: { id: t.id, path: '' } });
+    return pages;
+  });
+}
+interface Props {
+  id: string;
+  path: string;
+}
+const { id, path } = Astro.props;
+const town: Town = towns.find((t) => t.id === id)!;
+const base = town.base;
+const home = town === main ? '/' : base;
+const brand = town.name + ' en clar';
+const item = town.articles.find((a) => path === 'articles/' + a.key);
+const current = town.editions.find((e) => path === 'edicions/' + e.key);
+const topic = town.topics.find((t) => path === 'temes/' + idFor(t));
+const sections: Record<string, string> = {
+  '': 'Portada',
+  terminis: 'Terminis',
+  temes: 'Temes',
+  edicions: 'Hemeroteca',
+  fonts: 'Fonts i mètode',
+  butlleti: 'Butlletí',
+};
+const heading = item?.title || current?.title || topic || sections[path];
+const metaTitle = path ? heading + ' · ' + brand : brand + ' · Butlletí veïnal';
+const nav = { '': 'Portada', terminis: 'Terminis', temes: 'Temes', edicions: 'Hemeroteca' };
+const canonical = Astro.site ? new URL(path ? Astro.url.pathname : home, Astro.site) : null;
+---
+
+<!doctype html>
+<html lang="ca">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>{metaTitle}</title>
+    <meta
+      name="description"
+      content={
+        item?.summary ||
+        'Butlletí veïnal independent de ' +
+          town.name +
+          '. Decisions municipals, terminis i propostes per al poble, en català planer.'
+      }
+    />
+    <link rel="icon" href="/sun.svg" />
+    {canonical && <link rel="canonical" href={canonical} />}
+    {Astro.site && (
+      <link rel="alternate" type="application/rss+xml" title={brand} href={base + 'rss.xml'} />
+    )}
+  </head>
+  <body>
+    <a href="#contingut" class="skip">
+      Ves al contingut
+    </a>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href={home}>
+          <img src="/sun.svg" alt="" width="42" height="36" />
+          {town.name} <i>en clar</i>
+        </a>
+        <nav>
+          {Object.entries(nav).map(([k, label]) => (
+            <a
+              href={k ? base + k + '/' : home}
+              aria-current={path === k ? 'page' : undefined}
+              class:list={{ active: k ? path === k || path.startsWith(k + '/') : !path }}
+            >
+              {label}
+            </a>
+          ))}
+        </nav>
+        <div class="tools">
+          <button id="find" aria-label="Cerca articles">
+            <Icon name="search" size={22} />
+          </button>
+          <a class="btn" href={base + 'butlleti/'}>
+            <Icon name="mail" size={17} />
+            Butlletí
+          </a>
+        </div>
+      </div>
+    </header>
+    <main id="contingut" class="wrap">
+      {!path ? (
+        <Home town={town} />
+      ) : (
+        <div class="inner">
+          <a href={home} class="more">
+            <Icon name="back" size={16} /> Portada
+          </a>
+          {!item && <h1>{heading}</h1>}
+          {path === 'edicions' && (
+            <>
+              <p class="intro">Tots els números de {brand}, del més recent al més antic.</p>
+              {town.editions.map((e) => (
+                <div class="archive">
+                  <a class="listing" href={base + 'edicions/' + e.key + '/'}>
+                    <div>
+                      <small>
+                        Núm. {e.number} · {nice(e.date)} {e.pilot ? '· Pilot' : ''}
+                      </small>
+                      <h2>{e.title}</h2>
+                      <p>{e.articles.length} articles</p>
+                    </div>
+                    <Icon name="arrow" />
+                  </a>
+                  {e.pdf && (
+                    <a class="more" download href={e.pdf}>
+                      <Icon name="download" /> PDF del número {e.number}
+                    </a>
+                  )}
+                </div>
+              ))}
+            </>
+          )}
+          {path === 'terminis' && (
+            <>
+              <p class="intro">
+                Dates de tràmits, reunions i convocatòries. Confirma sempre els detalls a l’avís
+                oficial.
+              </p>
+              <Dates town={town} />
+            </>
+          )}
+          {path === 'temes' && (
+            <>
+              <p class="intro">Segueix el fil de cada tema al llarg dels mesos.</p>
+              <div class="topics">
+                {town.topics.map((t) => (
+                  <a href={base + 'temes/' + idFor(t) + '/'}>
+                    {t}
+                    <Icon name="arrow" />
+                  </a>
+                ))}
+              </div>
+            </>
+          )}
+          {topic && (
+            <>
+              <p class="intro">El seguiment, del més recent al més antic.</p>
+              <List town={town} items={town.articles.filter((a) => a.topic === topic)} />
+            </>
+          )}
+          {current && (
+            <>
+              <small>
+                Núm. {current.number} · {nice(current.date)} {current.pilot ? '· Pilot' : ''}
+              </small>
+              <div class="actions">
+                {current.pdf && (
+                  <a class="btn" download href={current.pdf}>
+                    <Icon name="download" /> Descarrega el PDF
+                  </a>
+                )}
+                <button class="more" id="print">
+                  <Icon name="print" /> Imprimeix
+                </button>
+              </div>
+              <details>
+                <summary>Índex · {current.articles.length} articles</summary>
+                {current.articles.map((a) => (
+                  <a href={'#' + a.slug}>{a.title}</a>
+                ))}
+              </details>
+              {current.articles.map((a) => (
+                <Story item={a} town={town} />
+              ))}
+            </>
+          )}
+          {item && (
+            <>
+              <Story item={item} town={town} full />
+              <a class="btn" href={base + 'edicions/' + item.issue + '/'}>
+                Llegeix el número sencer <Icon name="arrow" />
+              </a>
+            </>
+          )}
+          {path === 'fonts' && (
+            <>
+              <p class="intro">
+                Una iniciativa veïnal independent. Cada article enllaça els documents que permeten
+                comprovar què s’ha decidit.
+              </p>
+              <p>
+                Separem les propostes dels acords i els acords de l’entrada en vigor. Quan una data no
+                està confirmada, ho indiquem i no la posem a l’agenda. Les il·lustracions són
+                interpretacions, sense valor cartogràfic.
+              </p>
+              <p>
+                La selecció és parcial. Les eines automàtiques poden ajudar a extreure i resumir textos.
+                Els esborranys queden separats de les edicions publicades per facilitar-ne la revisió.
+              </p>
+              <h2>Fonts municipals</h2>
+              <div class="sources">
+                {town.feeds.map((f) => (
+                  <a href={f.url}>
+                    {f.label}
+                    <Icon name="ext" />
+                  </a>
+                ))}
+              </div>
+              <h2>Fonts de comprovació manual</h2>
+              <div class="sources">
+                {town.manual.map((f) => (
+                  <a href={f.url}>
+                    {f.label}
+                    <Icon name="ext" />
+                  </a>
+                ))}
+              </div>
+            </>
+          )}
+          {path === 'butlleti' && (
+            <>
+              <p class="intro">
+                Un correu al mes amb les decisions que afecten {town.name}, dates clau i enllaços als
+                documents.
+              </p>
+              {town.newsletter ? (
+                <a class="btn" href={town.newsletter}>
+                  Subscriu-m’hi a Mailrelay <Icon name="ext" />
+                </a>
+              ) : (
+                <p>
+                  La subscripció per correu encara no està oberta. Pots llegir el número actual i
+                  descarregar-lo des de l’hemeroteca.
+                </p>
+              )}
+              <div class="actions">
+                <a href={base + 'edicions/'} class="more">
+                  Hemeroteca <Icon name="arrow" />
+                </a>
+                {Astro.site && (
+                  <a class="more" href={base + 'rss.xml'}>
+                    Canal RSS <Icon name="ext" />
+                  </a>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </main>
+    <footer>
+      <div class="wrap">
+        <strong>{brand}</strong>
+        <span>Butlletí veïnal independent · {town.region}</span>
+        <a href={base + 'fonts/'}>Fonts i mètode</a>
+        {towns.length > 1 && towns.map((t) => <a href={t.base}>{t.name}</a>)}
+      </div>
+    </footer>
+    <dialog id="search" aria-label="Cercador">
+      <form method="dialog">
+        <Icon name="search" />
+        <input autofocus type="search" aria-label="Cerca" placeholder="Cerca a l’hemeroteca…" />
+        <button aria-label="Tanca">
+          <Icon name="close" />
+        </button>
+      </form>
+      <div id="hits" data-src={base + 'cerca.json'} aria-live="polite"></div>
+    </dialog>
+    <script>
+      const printButton = document.querySelector<HTMLButtonElement>('#print');
+      if (printButton) printButton.onclick = () => window.print();
+      const dialog = document.querySelector<HTMLDialogElement>('#search')!;
+      const input = dialog.querySelector('input')!;
+      const hits = document.querySelector<HTMLElement>('#hits')!;
+      const normalize = (s: string) =>
+        s
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9]+/g, ' ');
+      let rows: { url: string; title: string; text: string }[] = [];
+      function results() {
+        const q = normalize(input.value).trim().split(/\s+/);
+        const matches = rows.filter((r) => q.every((word) => r.text.includes(word))).slice(0, 40);
+        hits.replaceChildren();
+        if (!matches.length) hits.textContent = 'Cap resultat. Prova amb una altra paraula.';
+        for (const r of matches) {
+          const link = document.createElement('a');
+          link.href = r.url;
+          link.textContent = r.title;
+          hits.append(link);
+        }
+      }
+      input.oninput = results;
+      document.querySelector<HTMLButtonElement>('#find')!.onclick = async () => {
+        dialog.showModal();
+        input.focus();
+        try {
+          if (!rows.length) {
+            hits.textContent = 'Carregant…';
+            rows = await (await fetch(hits.dataset.src!)).json();
+            rows.forEach((r) => (r.text = normalize(r.text)));
+          }
+          results();
+        } catch {
+          hits.textContent = 'No s’ha pogut obrir l’índex. Torna-ho a provar.';
+        }
+      };
+    </script>
+  </body>
+</html>

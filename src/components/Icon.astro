@@ -1,0 +1,32 @@
+---
+const icons = {
+  search: 'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Zm-2.2 5.3L22 22',
+  mail: 'M2 5h20v14H2zM2 6l10 8L22 6',
+  arrow: 'M3 12h17m-6-6 6 6-6 6',
+  ext: 'M5 19 19 5M6 5h13v13',
+  close: 'M5 5l14 14M19 5 5 19',
+  calendar: 'M3 5h18v16H3zM7 3v4m10-4v4M3 10h18M7 14h2m3 0h2m3 0h.1M7 17h2m3 0h2',
+  download: 'M12 2v13m-5-5 5 5 5-5M4 16v5h16v-5',
+  print: 'M6 8V3h12v5M6 17H2V8h20v9h-4M6 14h12v7H6z',
+  back: 'M21 12H4m6-6-6 6 6 6',
+};
+interface Props {
+  name: keyof typeof icons;
+  size?: number;
+}
+const { name, size = 18 } = Astro.props;
+---
+
+<svg
+  aria-hidden="true"
+  width={size}
+  height={size}
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.85"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d={icons[name]} />
+</svg>
