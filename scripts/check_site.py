@@ -55,10 +55,22 @@ for file in root.glob("*/cerca.json"):
         else:
             assert href.startswith("https://"), (file, href)
 
-for file in root.glob("*/rss.xml"):
+rss_files = list(root.glob("*/rss.xml"))
+for file in rss_files:
     assert parse(file).find("./channel/item") is not None, file
 
 sitemap = parse(root / "sitemap.xml")
-assert sitemap.getroot().tag.endswith("urlset"), "sitemap.xml invàlid"
+ns = "http://www.sitemaps.org/schemas/sitemap/0.9"
+root_el = sitemap.getroot()
+url_nodes = list(root_el)
+assert root_el.tag == f"{{{ns}}}urlset", "sitemap.xml invàlid"
+assert all(
+    child.tag == f"{{{ns}}}url"
+    and (loc := child.find(f"{{{ns}}}loc")) is not None
+    and (loc.text or "").strip().startswith("https://")
+    for child in url_nodes
+), "sitemap.xml amb entrades invàlides"
+if rss_files:
+    assert url_nodes, "sitemap.xml buit amb SITE_URL definit"
 
 print(f"{len(pages)} pàgines revisades (HTML, SEO, capçaleres, enllaços, imatges, RSS i sitemap)")

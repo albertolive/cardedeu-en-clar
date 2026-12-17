@@ -12,14 +12,15 @@ from pipeline.collect import (
     collect,
     extract_pdf,
     feed,
+    iso_dmy,
     link,
     parse_bopb_search,
     parse_etauler_rss,
     record,
     save_meta,
 )
-from pipeline.editor import Note, enrich, newsletter, parse_ai_payload, report, reserve
-from pipeline.publish import build_novetats, publish
+from pipeline.editor import Note, enrich, history, newsletter, parse_ai_payload, report, reserve
+from pipeline.publish import NovetatItem, build_novetats, publish
 from pipeline.store import ROOT, Local, migrate, town_dir
 from pipeline.taxonomy import classify, clean_title, is_public
 
@@ -70,8 +71,8 @@ class PipelineTests(TestCase):
             "latin-1"
         )
         title, text, _ = article_html(latin1, BASE)
-        self.assertIn("Ordenan", title)
-        self.assertIn("codificaci", text)
+        self.assertEqual(title, "Ordenança d'obres")
+        self.assertIn("codificació antiga amb accents i ç", text)
 
     def test_multipage_image_pdf_ocr_preserves_page_count(self):
         ocr_pages = []
@@ -204,16 +205,33 @@ class PipelineTests(TestCase):
           <p>Subvencions diverses.</p>
           <ul><li><span>Registre</span> : 202610199999</li><li><span>Data de publicació</span> : 11/12/2026</li></ul>
         </div>
+        <a class="page-link" rel="next" href="/resultats-cerca/2?bopb_cerca%5BparaulaClau%5D=Cardedeu">»</a>
         """.encode()
+        bopb_html_p2 = """
+        <div class="card-body">
+          <h3><a href="/anunci/4024900/pressupost-cardedeu">Ajuntament de Cardedeu</a></h3>
+          <p>Aprovació del pressupost 2027.</p>
+          <ul><li><span>Registre</span> : 202610192099</li><li><span>Data de publicació</span> : 12/12/2026</li></ul>
+        </div>
+        """.encode()
+        self.assertIsNone(iso_dmy("31/02/2026"))
+        self.assertEqual(iso_dmy("11/12/2026"), "2026-12-11")
+        with self.assertRaises(ValueError):
+            parse_etauler_rss(
+                b"<rss><channel><item><title>Sense enllac</title></item></channel></rss>",
+                "https://tauler.seu-e.cat/api/rss?ens=804620002",
+                ZoneInfo("Europe/Madrid"),
+            )
         parsed_et = parse_etauler_rss(
             et_rss, "https://tauler.seu-e.cat/api/rss?ens=804620002", ZoneInfo("Europe/Madrid")
         )
         self.assertEqual(parsed_et[0]["id"], "ANU1")
-        parsed_bopb = parse_bopb_search(
+        parsed_bopb, bopb_next = parse_bopb_search(
             bopb_html, "https://bop.diba.cat/resultats-cerca", "Cardedeu"
         )
         self.assertEqual(len(parsed_bopb), 1)
         self.assertEqual(parsed_bopb[0]["published"], "2026-12-11")
+        self.assertIn("/resultats-cerca/2", bopb_next)
 
         multi_cfg = {
             "name": "Cardedeu",
@@ -240,19 +258,44 @@ class PipelineTests(TestCase):
                 return et_rss
             if "api/edictes/ANU1" in url:
                 return et_json
+            if "/resultats-cerca/2" in url:
+                return bopb_html_p2
             if "bop.diba.cat" in url:
                 return bopb_html
             raise KeyError(url)
 
         res = collect(self.db, "cardedeu", fake_fetch, settings=multi_cfg, now=NOW)
         self.assertEqual(res["errors"], {})
-        self.assertEqual(res["changes"], 2)
+        self.assertEqual(res["changes"], 3)
         items = build_novetats(self.db, "cardedeu", now=NOW)
-        self.assertEqual(len(items), 2)
-        by_source = {it["source"]: it for it in items}
-        self.assertEqual(by_source["e-Tauler"]["expires"], "2027-01-27")
-        self.assertEqual(by_source["e-Tauler"]["topic"], "Gestió dels residus")
-        self.assertEqual(by_source["BOPB"]["topic"], "El nou POUM")
+        self.assertEqual(len(items), 3)
+        by_url = {it["sourceUrl"]: it for it in items}
+        et_item = next(it for it in items if it["source"] == "e-Tauler")
+        self.assertEqual(et_item["expires"], "2027-01-27")
+        self.assertEqual(et_item["topic"], "Gestió dels residus")
+        self.assertEqual(
+            by_url["https://bop.diba.cat/anunci/4024848/poum-cardedeu"]["topic"], "El nou POUM"
+        )
+        self.assertEqual(
+            by_url["https://bop.diba.cat/anunci/4024900/pressupost-cardedeu"]["topic"],
+            "Pressupost municipal",
+        )
+
+        bad_db = Local(":memory:")
+        try:
+            migrate(bad_db)
+
+            def bad_fetch(url):
+                if "api/rss" in url:
+                    return et_rss
+                if "api/edictes/ANU1" in url:
+                    return b'["unexpected-list"]'
+                return bopb_html_p2
+
+            bad_res = collect(bad_db, "cardedeu", bad_fetch, settings=multi_cfg, now=NOW)
+            self.assertTrue(any("ANU1" in k for k in bad_res["errors"]))
+        finally:
+            bad_db.close()
 
     def test_taxonomy_and_privacy_filter(self):
         self.assertEqual(
@@ -260,16 +303,27 @@ class PipelineTests(TestCase):
             "Pla d’educació del POUM de Cardedeu",
         )
         self.assertFalse(is_public("LLISTA PROVISIONAL DE PERSONES ADMESES I EXCLOSES"))
+        self.assertFalse(is_public("Llistes de persones admeses i excloses"))
+        self.assertFalse(is_public("Llista definitiva de persones excloses"))
         self.assertFalse(is_public("Canvi de titularitat del nínxol 14 del cementiri"))
+        self.assertTrue(is_public("Horari d'obertura del cementiri municipal per Tots Sants"))
         self.assertTrue(is_public("Ordenança de gestió dels residus municipals"))
+        self.assertFalse(
+            classify("Anunci del tauler", "Llista provisional de persones admeses")["public"]
+        )
         routed = classify(
             "Aprovació del programa de participació del POUM",
             existing_topics=("El nou POUM", "Gestió dels residus"),
         )
         self.assertEqual(routed["section"], "Urbanisme")
         self.assertEqual(routed["topic"], "El nou POUM")
+        self.assertEqual(classify("Pressupostos participatius 2027")["section"], "Participació")
+        self.assertEqual(classify("Pressupost participatiu de joves")["section"], "Participació")
+        self.assertEqual(
+            classify("El ple municipal aprova el pressupost 2027")["section"], "Diners públics"
+        )
 
-    def test_publish_is_idempotent(self):
+    def test_publish_is_idempotent_and_safe(self):
         save_meta(self.db, "cardedeu", "https://www.cardedeu.cat/a", "Ajuntament", "noticia")
         record(
             self.db,
@@ -277,6 +331,49 @@ class PipelineTests(TestCase):
             "https://www.cardedeu.cat/a",
             "Aprovació del pressupost 2027",
             "El Ple debat el pressupost municipal per a 2027.",
+            "2026-12-16",
+            NOW.isoformat(),
+        )
+        digest = self.db.execute(
+            "SELECT digest FROM versions WHERE town='cardedeu' AND url='https://www.cardedeu.cat/a'"
+        )[0]["digest"]
+        self.db.execute(
+            "INSERT INTO summaries VALUES(?,?,?,?,?)",
+            "cardedeu",
+            digest,
+            "test-model",
+            NOW.isoformat(),
+            Note(
+                title="Nota privada",
+                summary="Text privat amb dades sensibles que mai no ha de sortir al web públic.",
+                evidence="pressupost municipal",
+                verify="Revisar",
+            ).model_dump_json(),
+        )
+        with self.assertRaises(ValueError):
+            NovetatItem(
+                id="12345678",
+                title="Data impossible",
+                source="Ajuntament",
+                sourceUrl="https://www.cardedeu.cat/bad",
+                section="Administració",
+                published="2026-02-31",
+                kind="noticia",
+            )
+        save_meta(
+            self.db,
+            "cardedeu",
+            "https://www.cardedeu.cat/bad-exp",
+            "e-Tauler",
+            "edicte",
+            expires="2026-02-31",
+        )
+        record(
+            self.db,
+            "cardedeu",
+            "https://www.cardedeu.cat/bad-exp",
+            "Edicte amb data de retirada invàlida",
+            "Exposició pública municipal.",
             "2026-12-16",
             NOW.isoformat(),
         )
@@ -307,9 +404,54 @@ class PipelineTests(TestCase):
                 second_text = (tdir / "novetats.json").read_text()
         self.assertTrue(changed1)
         self.assertFalse(changed2)
-        self.assertEqual(count1, 1)
-        self.assertEqual(count2, 1)
+        self.assertEqual(count1, 2)
+        self.assertEqual(count2, 2)
         self.assertEqual(first_text, second_text)
+        self.assertNotIn("Text privat amb dades sensibles", first_text)
+        parsed_feed = json.loads(first_text)
+        bad_exp_item = next(
+            it for it in parsed_feed["items"] if it["sourceUrl"].endswith("/bad-exp")
+        )
+        self.assertIsNone(bad_exp_item["expires"])
+
+    def test_history_keeps_latest_topic_for_repeated_source(self):
+        with TemporaryDirectory() as tmp:
+            tdir = Path(tmp) / "cardedeu"
+            (tdir / "edicions").mkdir(parents=True)
+            shared_url = "https://www.cardedeu.cat/doc-compartit"
+            for key, dt, issue_topics in (
+                ("2026-11", "2026-11-15", ("Tema antic",)),
+                ("2026-12", "2026-12-15", ("Tema recent principal", "Tema recent secundari")),
+            ):
+                (tdir / "edicions" / f"{key}.json").write_text(
+                    json.dumps(
+                        {
+                            "date": dt,
+                            "number": "01",
+                            "title": "Edició",
+                            "pilot": False,
+                            "pdf": None,
+                            "articles": [
+                                {
+                                    "slug": f"a-{idx}",
+                                    "title": "A",
+                                    "topic": topic,
+                                    "section": "Administració",
+                                    "summary": "S",
+                                    "paragraphs": ["P"],
+                                    "follow": "F",
+                                    "sources": [{"label": "Doc", "url": shared_url}],
+                                    "art": None,
+                                }
+                                for idx, topic in enumerate(issue_topics)
+                            ],
+                        }
+                    )
+                )
+            with patch("pipeline.editor.town_dir", return_value=tdir):
+                known, topics = history("cardedeu")
+        self.assertEqual(known[shared_url], ("2026-12-15", "Tema recent principal"))
+        self.assertEqual(topics, ("Tema antic", "Tema recent principal", "Tema recent secundari"))
 
     def test_full_archive_restored(self):
         target = Local(":memory:")

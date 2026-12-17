@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from typing import Literal
 from urllib.parse import urlsplit
@@ -12,12 +12,21 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field, field_validator
 
-from .editor import Note, history, parse_note, resolve_section
+from .editor import history, parse_note, resolve_section
 from .store import config, town_dir
-from .taxonomy import SECTIONS, SOURCES, classify, clean_title, norm
+from .taxonomy import SECTIONS, SOURCES, classify, clean_title, is_public, norm
 
 MAX_ITEMS = 45
 LOOKBACK_DAYS = 60
+
+
+def _valid_iso_date(value: str | None) -> str | None:
+    if not value or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        return None
+    try:
+        return date.fromisoformat(value).isoformat()
+    except ValueError:
+        return None
 
 
 class NovetatItem(BaseModel):
@@ -31,6 +40,13 @@ class NovetatItem(BaseModel):
     expires: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     kind: Literal["noticia", "edicte", "anunci"]
     note: str | None = Field(default=None, max_length=320)
+
+    @field_validator("published", "expires")
+    @classmethod
+    def check_calendar_date(cls, value: str | None) -> str | None:
+        if value is not None:
+            date.fromisoformat(value)
+        return value
 
     @field_validator("sourceUrl")
     @classmethod
@@ -53,18 +69,17 @@ class NovetatsFeed(BaseModel):
     items: list[NovetatItem]
 
 
-def _factual_note(row, note: Note | None) -> str | None:
-    if note:
-        return note.summary[:300]
+def _factual_note(row, expires: str | None) -> str | None:
     bits = []
     if row["category"]:
         bits.append(f"Matèria: {row['category']}.")
-    if row["expires"]:
-        y, m, d = row["expires"].split("-")
+    if expires:
+        y, m, d = expires.split("-")
         bits.append(f"Exposició pública oficial fins al {int(d)}/{int(m)}/{y}.")
     elif row["source"] == "BOPB":
         bits.append("Publicació oficial al Butlletí Oficial de la Província de Barcelona.")
-    return " ".join(bits) if bits else None
+    text = " ".join(bits) if bits else None
+    return text if text and is_public(text) else None
 
 
 def build_novetats(db, town, *, now=None) -> list[dict]:
@@ -102,12 +117,13 @@ def build_novetats(db, town, *, now=None) -> list[dict]:
         if kind not in ("noticia", "edicte", "anunci"):
             continue
         source = r["source"] if r["source"] in SOURCES else "Ajuntament"
-        published = r["published"] or (r["seen"][:10] if r["seen"] else None)
-        if not published or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", published):
+        published = _valid_iso_date(r["published"]) or _valid_iso_date(
+            r["seen"][:10] if r["seen"] else None
+        )
+        if not published:
             continue
-        if published < cutoff and not (
-            r["expires"] and r["expires"] >= now.astimezone(tz).date().isoformat()
-        ):
+        expires = _valid_iso_date(r["expires"])
+        if published < cutoff and not (expires and expires >= now.astimezone(tz).date().isoformat()):
             continue
 
         title = clean_title(r["title"])
@@ -140,9 +156,9 @@ def build_novetats(db, town, *, now=None) -> list[dict]:
                 section=section,
                 topic=topic,
                 published=published,
-                expires=r["expires"],
+                expires=expires,
                 kind=kind,
-                note=_factual_note(r, note_obj),
+                note=_factual_note(r, expires),
             )
         )
 

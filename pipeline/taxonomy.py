@@ -53,10 +53,13 @@ ACRONYMS = {
 }
 
 PRIVATE_PATTERNS = (
-    re.compile(r"\bllista\s+(?:provisional|definitiva)\s+de\s+persones\s+admeses", re.IGNORECASE),
+    re.compile(
+        r"\bllist(?:a|es)\s+(?:(?:provisional(?:s)?|definitiv(?:a|es))\s+)?de\s+persones\s+(?:admeses|excloses)(?:\s+i\s+(?:admeses|excloses))?",
+        re.IGNORECASE,
+    ),
     re.compile(r"\bresultat\s+(?:valoracio|1a\s+prova|2a\s+prova)", re.IGNORECASE),
     re.compile(r"\bproposta\s+(?:de\s+)?nomenament\b", re.IGNORECASE),
-    re.compile(r"\bninxol\b|\bcementiri\b|\bdret\s+funerari\b", re.IGNORECASE),
+    re.compile(r"\bninxol\b|\bdret\s+funerari\b", re.IGNORECASE),
     re.compile(r"\batorgar\s+i\s+desestimar\b", re.IGNORECASE),
     re.compile(r"\bcomptabilitzacio\s+de\s+despeses\b", re.IGNORECASE),
     re.compile(r"\bconvocatoria\s+(?:prova|1a\s+prova|2a\s+prova)\b", re.IGNORECASE),
@@ -89,6 +92,7 @@ SECTION_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Territori", ("serreta", "mobilitat", "rodalies", "carretera", "camins")),
     ("Cures", ("ajuts habitatge", "prestacions", "atencio domiciliaria", "ajuda a domicili", "casals", "gent gran", "serveis socials")),
     ("Ordenances", ("ordenanca", "reglament", "normativa", "preus publics", "taxes")),
+    ("Participació", ("pressupostos participatius", "pressupost participatiu")),
     ("Diners públics", ("pressupost", "modificacio de credit", "modificacio credit", "modificacio pressupostaria", "subvencio", "suplement de credit", "credit extraordinari")),
     ("Serveis", ("fonts publiques", "asfaltatge", "voluminosos", "cubells", "clavegueram", "enllumenat", "neteja", "recollida porta a porta")),
     ("Medi ambient", ("educacio ambiental", "peam", "residus", "reciclem", "reciclatge", "arbres", "riera", "torrent", "ambiental", "bomba de calor", "aerotermica", "energia")),
@@ -125,8 +129,8 @@ def _has_term(haystack: str, term: str) -> bool:
     return bool(re.search(r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])", haystack))
 
 
-def is_public(title: str) -> bool:
-    hay = norm(title)
+def is_public(title: str, excerpt: str = "") -> bool:
+    hay = norm(title + " " + excerpt) if excerpt else norm(title)
     return not any(pat.search(hay) for pat in PRIVATE_PATTERNS)
 
 
@@ -194,5 +198,5 @@ def classify(
     return {
         "section": section,
         "topic": topic,
-        "public": is_public(title),
+        "public": is_public(title, excerpt),
     }

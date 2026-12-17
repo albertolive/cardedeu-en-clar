@@ -25,7 +25,9 @@ const image =
     widths: large ? (isVila ? [560, 840, 1120] : [360, 508]) : isVila ? [480, 760] : [360, 508],
   }));
 const sizes = large
-  ? '(max-width: 720px) 92vw, (max-width: 1180px) 62vw, 760px'
+  ? isVila
+    ? '(max-width: 720px) 92vw, (max-width: 1180px) 62vw, 760px'
+    : '(max-width: 560px) 92vw, 508px'
   : '(max-width: 720px) 92vw, 370px';
 ---
 

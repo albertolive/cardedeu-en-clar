@@ -51,8 +51,10 @@ def iso_dmy(value):
     match = re.search(r"(\d{2})/(\d{2})/(\d{4})", value)
     if not match:
         return None
-    day, month, year = match.groups()
-    return f"{year}-{month}-{day}"
+    try:
+        return datetime.strptime(match.group(0), "%d/%m/%Y").date().isoformat()
+    except ValueError:
+        return None
 
 
 class Web:
@@ -170,7 +172,7 @@ def parse_etauler_rss(raw, base, tz):
     for item in items:
         href = item.findtext("link")
         if not href:
-            continue
+            raise ValueError("Entrada sense URL")
         url = link(base, href)
         stamp = item.findtext("pubDate")
         date = parsedate_to_datetime(stamp).astimezone(tz).date().isoformat() if stamp else None
@@ -211,7 +213,8 @@ def parse_bopb_search(raw, base, query):
                 "register": reg_match.group(1) if reg_match else None,
             }
         )
-    return rows
+    nxt = soup.select_one("a[rel='next'][href]")
+    return rows, link(base, nxt["href"]) if nxt else None
 
 
 def save_meta(db, town, url, source, kind, category=None, expires=None):
@@ -369,6 +372,8 @@ def collect(db, town, fetch, *, settings=None, now=None, ocr=False):
 
             def read_edict(item=item, api_url=api_url):
                 detail = json.loads(fetch(api_url).decode("utf-8"))
+                if not isinstance(detail, dict):
+                    raise TypeError("Resposta d'e-Tauler invàlida")
                 title = clean(detail.get("titol") or item["title"])
                 desc = clean(detail.get("descripcio") or "")
                 pub = iso_dmy(detail.get("data_publicacio")) or item["published"]
@@ -376,7 +381,7 @@ def collect(db, town, fetch, *, settings=None, now=None, ocr=False):
                 cats = [
                     clean(c.get("categoria", ""))
                     for c in (detail.get("classificacions") or [])
-                    if c.get("concepte") == "Matèria" and c.get("categoria")
+                    if isinstance(c, dict) and c.get("concepte") == "Matèria" and c.get("categoria")
                 ]
                 category = cats[0] if cats else None
                 body = "\n".join(
@@ -417,30 +422,43 @@ def collect(db, town, fetch, *, settings=None, now=None, ocr=False):
                 "bopb_cerca[paraulaClau]": query,
             }
         )
-        search_url = link(start, f"{start}?{params}")
-        rows = parse_bopb_search(fetch(search_url), start, query)
-        for item in rows:
-            body = "\n".join(
-                p
-                for p in (
-                    item["issuer"],
-                    item["title"],
-                    f"Registre BOPB: {item['register']}" if item["register"] else "",
-                    f"Data de publicació: {item['published']}" if item["published"] else "",
+        cursor = link(start, f"{start}?{params}")
+        pages = set()
+        seen_urls = set()
+        for _ in range(MAX_PAGES):
+            if cursor in pages:
+                raise ValueError("Paginació circular")
+            pages.add(cursor)
+            rows, nxt = parse_bopb_search(fetch(cursor), cursor, query)
+            for item in rows:
+                if item["url"] in seen_urls:
+                    continue
+                seen_urls.add(item["url"])
+                body = "\n".join(
+                    p
+                    for p in (
+                        item["issuer"],
+                        item["title"],
+                        f"Registre BOPB: {item['register']}" if item["register"] else "",
+                        f"Data de publicació: {item['published']}" if item["published"] else "",
+                    )
+                    if p
                 )
-                if p
-            )
-            save_meta(db, town, item["url"], source, "anunci")
-            result["changes"] += record(
-                db,
-                town,
-                item["url"],
-                item["title"],
-                body,
-                item["published"],
-                stamp,
-                extra=item["register"] or "",
-            )
+                save_meta(db, town, item["url"], source, "anunci")
+                result["changes"] += record(
+                    db,
+                    town,
+                    item["url"],
+                    item["title"],
+                    body,
+                    item["published"],
+                    stamp,
+                    extra=item["register"] or "",
+                )
+            if not nxt:
+                return
+            cursor = nxt
+        raise ValueError("Paginació incompleta; revisa els dies anteriors")
 
     for src in cfg["feeds"]:
         url = link(src["url"], src["url"])

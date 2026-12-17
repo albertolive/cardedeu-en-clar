@@ -85,8 +85,8 @@ const link = town.base + 'edicions/' + issue.key + '/';
     </div>
     {town.radar.updated && (
       <p class="stamp">
-        Seguiment automàtic de l’Ajuntament, l’e-Tauler i el BOPB · Actualitzat:{' '}
-        {niceStamp(town.radar.updated, town.timezone)}
+        Anuncis recents de l’Ajuntament, el tauler d’edictes i el BOPB (obren la web oficial) ·
+        Actualitzat: {niceStamp(town.radar.updated, town.timezone)}
       </p>
     )}
     <Radar town={town} compact />

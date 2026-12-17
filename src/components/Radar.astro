@@ -7,16 +7,23 @@ interface Props {
   items?: Novetat[];
   compact?: boolean;
   filterable?: boolean;
+  hideTopicLink?: boolean;
 }
 
-const { town, items = town.radar.items, compact = false, filterable = false } = Astro.props;
+const {
+  town,
+  items = town.radar.items,
+  compact = false,
+  filterable = false,
+  hideTopicLink = false,
+} = Astro.props;
 const shown = compact ? items.slice(0, 6) : items;
 const sources = [...new Set(shown.map((i) => i.source))];
 const sections = [...new Set(shown.map((i) => i.section))].sort((a, b) =>
   a.localeCompare(b, 'ca'),
 );
 const badgeClass = (s: string) =>
-  s === 'e-Tauler' ? 'etauler' : s === 'BOPB' ? 'bopb' : 'ajuntament';
+  s === 'e-Tauler' ? 'etauler' : s === 'BOPB' ? 'bopb' : s === 'DOGC' ? 'dogc' : 'ajuntament';
 ---
 
 {shown.length > 0 && (
@@ -79,7 +86,7 @@ const badgeClass = (s: string) =>
             <Icon name="ext" size={15} />
           </a>
           {item.note && <p class="radar-note">{item.note}</p>}
-          {item.topic && (
+          {item.topic && !hideTopicLink && (
             <div class="radar-links">
               <a href={town.base + 'temes/' + idFor(item.topic) + '/'}>
                 Dossier · {item.topic}

@@ -30,7 +30,7 @@ npm run preview
   - `municipi.json`: configuració de la vila i fonts oficials (`rss`, `page`, `etauler`, `bopb` i `manual`).
   - `edicions/AAAA-MM.json`: números mensuals editats i revisats manualment. Cap procés automàtic els sobreescriu.
   - `terminis.json`: dates clau verificades manualment.
-  - `novetats.json`: activitat oficial recent publicada automàticament pel cron diari (`pipeline publish`). Només inclou títols oficials, enllaços HTTPS, dates, seccions i dossiers temàtics, i filtra anuncis amb dades personals (llistes nominals de processos selectius o nínxols).
+  - `novetats.json`: activitat oficial recent publicada automàticament pel cron diari (`pipeline publish`). Només inclou metadades oficials (títols, enllaços HTTPS, dates, seccions, dossiers i notes factuals, mai textos generats per IA) i filtra pel filtre de privadesa (`pipeline/taxonomy.py`) avisos amb patrons de dades personals (llistes nominals de processos selectius o nínxols) tant al títol com al text recollit.
 - `src/` genera HTML estàtic amb Astro, tipografies locals (només jocs `latin` i `latin-ext`), imatges WebP responsives, dades estructurades JSON-LD, `sitemap.xml`, `robots.txt`, `rss.xml`, cercador client-side (`cerca.json`) i capçaleres de seguretat (`public/_headers`).
 - `pipeline/` recull les fonts oficials, detecta canvis per empremta SHA-256, classifica per secció i tema (`pipeline/taxonomy.py`), publica `novetats.json` de manera idempotent i prepara dossiers privats de revisió a `var/` (exclòs de Git).
 
@@ -44,7 +44,7 @@ uv run --frozen python -m pipeline draft cardedeu --month 2026-12
 ```
 
 1. `collect` consulta les fonts configurades a `municipi.json`: els tres canals RSS municipals, les pàgines clau (POUM, ordenances i actes del Ple), l’API i RSS oficial de l’e-Tauler (amb dates de retirada oficials) i el cercador del BOPB. Desa els textos i annexos PDF en privat (`var/ledger.sqlite` o Cloudflare D1). El codi de sortida `2` indica cobertura parcial.
-2. `publish` classifica les novetats públiques dels darrers 60 dies per secció i tema, descarta avisos amb dades personals i actualitza `municipis/<vila>/novetats.json`. Si no hi ha canvis, manté el fitxer intacte.
+2. `publish` classifica les novetats públiques dels darrers 60 dies per secció i tema, aplica el filtre de patrons de privadesa al títol i al text recollit i actualitza `municipis/<vila>/novetats.json` només amb metadades oficials. Si no hi ha canvis, manté el fitxer intacte.
 3. Les novetats oficials apareixen automàticament a la portada, a `/cardedeu/actualitat/` (amb filtres per font i secció), dins cada dossier temàtic (`/cardedeu/temes/<tema>/`), als terminis quan tenen data oficial de retirada a l’e-Tauler i al cercador.
 4. `draft` genera un dossier privat Markdown i un `.draft.json` preclassificat per preparar el número mensual revisat.
 5. IA opcional: defineix `CF_ACCOUNT_ID`, `AI_TOKEN` i `ENABLE_AI=yes` per executar `uv run --frozen python -m pipeline enrich cardedeu` (límit de 8 crides UTC al dia i validació estricta de cita literal abans d’acceptar cap nota).

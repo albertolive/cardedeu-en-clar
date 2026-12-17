@@ -150,10 +150,12 @@ def history(town):
     topics = set()
     for file in sorted((town_dir(town) / "edicions").glob("*.json")):
         issue = json.loads(file.read_text())
+        issue_urls = {}
         for article in issue["articles"]:
             topics.add(article["topic"])
             for src in article["sources"]:
-                known.setdefault(urldefrag(src["url"]).url, (issue["date"], article["topic"]))
+                issue_urls.setdefault(urldefrag(src["url"]).url, (issue["date"], article["topic"]))
+        known.update(issue_urls)
     return known, tuple(sorted(topics))
 
 

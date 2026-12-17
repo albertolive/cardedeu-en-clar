@@ -1,38 +1,54 @@
 ---
-import { main } from '../lib/catalog';
+import { homeFor, main, towns } from '../lib/catalog';
 import Paper from '../layouts/Paper.astro';
 import Icon from '../components/Icon.astro';
 
-const town = main;
-const brand = town.name + ' en clar';
+const single = towns.length === 1;
+const town = single ? main : undefined;
+const brand = town ? town.name + ' en clar' : 'En clar';
 ---
 
 <Paper
   town={town}
   path="404"
   title={`Pàgina no trobada · ${brand}`}
-  description={`No hem trobat la pàgina que cercaves a ${brand}. Torna a la portada o consulta l’actualitat oficial i l’hemeroteca.`}
+  description={
+    town
+      ? `No hem trobat la pàgina que cercaves a ${brand}. Torna a la portada o consulta l’actualitat oficial i l’hemeroteca.`
+      : 'No hem trobat la pàgina que cercaves. Tria el teu municipi per continuar.'
+  }
   noindex
 >
   <div class="inner">
     <h1>Pàgina no trobada</h1>
     <p class="intro">
-      L’enllaç que has seguit pot haver canviat o no existir. Pots tornar a la portada o fer servir
-      el cercador.
+      {town
+        ? 'L’enllaç que has seguit pot haver canviat o no existir. Pots tornar a la portada o fer servir el cercador.'
+        : 'L’enllaç que has seguit pot haver canviat o no existir. Tria el municipi que vols consultar.'}
     </p>
-    <div class="actions">
-      <a class="btn" href="/">
-        Torna a la portada <Icon name="arrow" />
-      </a>
-      <a class="more" href={town.base + 'actualitat/'}>
-        Actualitat oficial <Icon name="arrow" />
-      </a>
-      <a class="more" href={town.base + 'terminis/'}>
-        Terminis <Icon name="arrow" />
-      </a>
-      <a class="more" href={town.base + 'edicions/'}>
-        Hemeroteca <Icon name="arrow" />
-      </a>
-    </div>
+    {town ? (
+      <div class="actions">
+        <a class="btn" href={homeFor(town)}>
+          Torna a la portada <Icon name="arrow" />
+        </a>
+        <a class="more" href={town.base + 'actualitat/'}>
+          Actualitat oficial <Icon name="arrow" />
+        </a>
+        <a class="more" href={town.base + 'terminis/'}>
+          Terminis <Icon name="arrow" />
+        </a>
+        <a class="more" href={town.base + 'edicions/'}>
+          Hemeroteca <Icon name="arrow" />
+        </a>
+      </div>
+    ) : (
+      <div class="actions">
+        {towns.map((t) => (
+          <a class="btn" href={homeFor(t)}>
+            {t.name} en clar <Icon name="arrow" />
+          </a>
+        ))}
+      </div>
+    )}
   </div>
 </Paper>

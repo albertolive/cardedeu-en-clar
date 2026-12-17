@@ -34,7 +34,7 @@ const { town, compact = false } = Astro.props;
           {!compact && (
             <div class="radar-meta">
               <span class:list={['badge', d.origin === 'e-Tauler' ? 'etauler' : 'ajuntament']}>
-                {d.origin === 'e-Tauler' ? 'e-Tauler oficial' : 'Avís editorial'}
+                {d.origin === 'e-Tauler' ? 'e-Tauler oficial' : 'Explicat al butlletí'}
               </span>
               <small>
                 {d.start && d.start !== d.end
@@ -55,9 +55,17 @@ const { town, compact = false } = Astro.props;
           {!compact && (
             <>
               <p>{d.detail}</p>
-              <a class="more" href={d.url} rel="noopener noreferrer">
-                Consulta el tràmit o avís <Icon name="ext" size={14} />
-              </a>
+              <div class="actions">
+                {isInternal && (
+                  <a class="more" href={primaryHref}>
+                    Llegeix l’explicació <Icon name="arrow" size={14} />
+                  </a>
+                )}
+                <a class="more" href={d.url} rel="noopener noreferrer">
+                  {isInternal ? 'Tràmit o avís oficial' : 'Consulta l’edicte oficial'}{' '}
+                  <Icon name="ext" size={14} />
+                </a>
+              </div>
             </>
           )}
         </div>

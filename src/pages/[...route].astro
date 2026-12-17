@@ -1,5 +1,14 @@
 ---
-import { SECTION_PATHS, homeFor, towns, main, idFor, nice, type Town } from '../lib/catalog';
+import {
+  SECTION_PATHS,
+  homeFor,
+  towns,
+  main,
+  idFor,
+  month,
+  nice,
+  type Town,
+} from '../lib/catalog';
 import Paper from '../layouts/Paper.astro';
 import Icon from '../components/Icon.astro';
 import Home from '../components/Home.astro';
@@ -78,11 +87,14 @@ const description =
 
 const canonicalPath = path ? base + path + '/' : home;
 
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const latestEdition = town.editions[0];
+
 const crumbs: { label: string; href?: string }[] = [{ label: 'Portada', href: home }];
 if (item) {
   crumbs.push({ label: 'Hemeroteca', href: base + 'edicions/' });
-  crumbs.push({ label: item.issue, href: base + 'edicions/' + item.issue + '/' });
-  crumbs.push({ label: item.section });
+  crumbs.push({ label: cap(month(item.date)), href: base + 'edicions/' + item.issue + '/' });
+  crumbs.push({ label: item.title });
 } else if (current) {
   crumbs.push({ label: 'Hemeroteca', href: base + 'edicions/' });
   crumbs.push({ label: 'Núm. ' + current.number });
@@ -164,8 +176,8 @@ if (!path) {
       {path === 'actualitat' && (
         <>
           <p class="intro">
-            Documents, anuncis i edictes recollits automàticament de l’Ajuntament de {town.name},
-            l’e-Tauler i el BOPB. Cada enllaç porta directament a la font oficial.
+            Anuncis del web municipal de {town.name}, del tauler oficial d’edictes (e-Tauler) i del
+            butlletí provincial (BOPB). Cada títol obre el document oficial en una web externa.
           </p>
           {town.radar.items.length > 0 ? (
             <Radar town={town} filterable />
@@ -215,13 +227,16 @@ if (!path) {
           <p class="intro">Segueix el fil de cada tema al llarg dels mesos.</p>
           <div class="topics">
             {town.topics.map((t) => {
-              const count =
-                town.articles.filter((a) => a.topic === t).length +
-                town.radar.items.filter((n) => n.topic === t).length;
+              const artCount = town.articles.filter((a) => a.topic === t).length;
+              const offCount = town.radar.items.filter((n) => n.topic === t).length;
+              const parts = [
+                artCount === 1 ? '1 article' : `${artCount} articles`,
+                ...(offCount ? [offCount === 1 ? '1 oficial' : `${offCount} oficials`] : []),
+              ];
               return (
                 <a href={base + 'temes/' + idFor(t) + '/'}>
                   {t}
-                  <span>{count}</span>
+                  <span>{parts.join(' · ')}</span>
                   <Icon name="arrow" />
                 </a>
               );
@@ -236,7 +251,7 @@ if (!path) {
           {topicRadar.length > 0 && (
             <>
               <h2>Documents i anuncis oficials en seguiment</h2>
-              <Radar town={town} items={topicRadar} />
+              <Radar town={town} items={topicRadar} hideTopicLink />
             </>
           )}
         </>
@@ -288,8 +303,9 @@ if (!path) {
           </p>
           <p>
             L’apartat d’actualitat oficial es renova automàticament a partir dels canals públics de
-            l’Ajuntament, l’e-Tauler i el BOPB, filtrant els anuncis amb dades personals. Els
-            articles mensuals passen sempre revisió editorial humana abans de publicar-se.
+            l’Ajuntament, l’e-Tauler i el BOPB: publica només metadades oficials i filtra els avisos
+            amb patrons de dades personals. Els articles mensuals passen sempre revisió editorial
+            humana abans de publicar-se.
           </p>
           <h2>Fonts seguides automàticament</h2>
           <div class="sources">
@@ -314,29 +330,46 @@ if (!path) {
       {path === 'butlleti' && (
         <>
           <p class="intro">
-            Un correu al mes amb les decisions que afecten {town.name}, dates clau i enllaços als
-            documents.
+            Un resum al mes amb les decisions que afecten {town.name}, dates clau i enllaços als
+            documents oficials.
           </p>
           {town.newsletter ? (
-            <a class="btn" href={town.newsletter} rel="noopener noreferrer">
-              Subscriu-m’hi a Mailrelay <Icon name="ext" />
-            </a>
+            <div class="actions">
+              <a class="btn" href={town.newsletter} rel="noopener noreferrer">
+                Subscriu-m’hi per correu <Icon name="ext" />
+              </a>
+              <a class="more" href={base + 'edicions/' + latestEdition.key + '/'}>
+                Llegeix el número actual <Icon name="arrow" />
+              </a>
+            </div>
           ) : (
-            <p>
-              La subscripció per correu encara no està oberta. Pots llegir el número actual, seguir
-              l’actualitat oficial i descarregar el PDF des de l’hemeroteca.
-            </p>
+            <>
+              <p>
+                L’enviament per correu electrònic encara no està actiu. Mentrestant, pots llegir el
+                número actual aquí mateix o descarregar-lo en PDF per imprimir-lo o compartir-lo.
+              </p>
+              <div class="actions">
+                <a class="btn" href={base + 'edicions/' + latestEdition.key + '/'}>
+                  Llegeix el número actual <Icon name="arrow" />
+                </a>
+                {latestEdition.pdf && (
+                  <a class="more" download href={latestEdition.pdf}>
+                    <Icon name="download" /> Descarrega el PDF
+                  </a>
+                )}
+              </div>
+            </>
           )}
           <div class="actions">
             <a href={base + 'edicions/'} class="more">
-              Hemeroteca <Icon name="arrow" />
+              Tots els números <Icon name="arrow" />
             </a>
             <a href={base + 'actualitat/'} class="more">
               Actualitat oficial <Icon name="arrow" />
             </a>
             {Astro.site && (
               <a class="more" href={base + 'rss.xml'}>
-                Canal RSS <Icon name="ext" />
+                RSS (per a lectors de notícies) <Icon name="ext" />
               </a>
             )}
           </div>

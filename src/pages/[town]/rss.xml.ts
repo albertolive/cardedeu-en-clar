@@ -29,25 +29,28 @@ export function GET({ site, props: { town: t } }: { site: URL; props: { town: To
   const self = xmlEscape(new URL(t.base + 'rss.xml', site).toString());
   const title = xmlEscape(t.name) + ' en clar';
 
-  const articleItems = t.articles.slice(0, 20).map((a) =>
-    rssItem({
-      title: a.title,
-      link: new URL(t.base + 'articles/' + a.key + '/', site).toString(),
-      section: a.section,
-      pubDate: new Date(a.date + 'T08:00:00Z').toUTCString(),
-      description: a.summary,
-    }),
-  );
+  const articleEntries = t.articles.map((a) => ({
+    ts: Date.parse(a.date + 'T08:00:00Z'),
+    title: a.title,
+    link: new URL(t.base + 'articles/' + a.key + '/', site).toString(),
+    section: a.section,
+    pubDate: new Date(a.date + 'T08:00:00Z').toUTCString(),
+    description: a.summary,
+  }));
 
-  const radarItems = t.radar.items.slice(0, 15).map((n) =>
-    rssItem({
-      title: `[${n.source}] ${n.title}`,
-      link: n.sourceUrl,
-      section: n.section,
-      pubDate: new Date(n.published + 'T09:00:00Z').toUTCString(),
-      description: n.note || `Publicació oficial de ${n.source} (${n.section}).`,
-    }),
-  );
+  const radarEntries = t.radar.items.map((n) => ({
+    ts: Date.parse(n.published + 'T09:00:00Z'),
+    title: `[${n.source}] ${n.title}`,
+    link: n.sourceUrl,
+    section: n.section,
+    pubDate: new Date(n.published + 'T09:00:00Z').toUTCString(),
+    description: n.note || `Publicació oficial de ${n.source} (${n.section}).`,
+  }));
+
+  const items = [...articleEntries, ...radarEntries]
+    .sort((a, b) => b.ts - a.ts || a.title.localeCompare(b.title, 'ca'))
+    .slice(0, 35)
+    .map(rssItem);
 
   const xml =
     '<?xml version="1.0" encoding="UTF-8"?>' +
@@ -55,7 +58,7 @@ export function GET({ site, props: { town: t } }: { site: URL; props: { town: To
     `<channel><title>${title}</title><link>${home}</link>` +
     `<atom:link href="${self}" rel="self" type="application/rss+xml"/>` +
     `<description>Butlletí veïnal independent i seguiment oficial de ${xmlEscape(t.name)}</description>` +
-    `<language>ca</language>${[...articleItems, ...radarItems].join('')}</channel></rss>`;
+    `<language>ca</language>${items.join('')}</channel></rss>`;
 
   return new Response(xml, {
     headers: { 'Content-Type': 'application/rss+xml; charset=utf-8' },

@@ -10,7 +10,10 @@ export function GET({ site }: { site?: URL }) {
 
   const entries: { loc: string; lastmod?: string }[] = [];
   for (const t of towns) {
-    const latest = t.radar.updated?.slice(0, 10) || t.editions[0].date;
+    const latest = [t.editions[0].date, t.radar.updated?.slice(0, 10)]
+      .filter((d): d is string => Boolean(d))
+      .sort()
+      .at(-1)!;
     entries.push({ loc: new URL(homeFor(t), site).toString(), lastmod: latest });
     for (const section of SECTION_PATHS) {
       entries.push({ loc: new URL(t.base + section + '/', site).toString(), lastmod: latest });
