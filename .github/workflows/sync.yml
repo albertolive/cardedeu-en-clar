@@ -30,20 +30,30 @@ jobs:
       ENABLE_AI: ${{ vars.ENABLE_AI || 'no' }}
       HAS_AI_TOKEN: ${{ secrets.AI_TOKEN != '' }}
     steps:
+      - name: Avís si manca emmagatzematge persistent D1
+        if: env.STORAGE != 'd1'
+        run: echo "::notice::Configura el secret D1_TOKEN i les variables CF_ACCOUNT_ID i D1_DATABASE_ID per activar la publicació automàtica persistent del radar."
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: env.STORAGE == 'd1'
         with:
           ref: main
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: env.STORAGE == 'd1'
         with:
           node-version: "24"
           cache: npm
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        if: env.STORAGE == 'd1'
         with:
           python-version: "3.12"
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
-      - run: sudo apt-get update -qq && sudo apt-get install -y poppler-utils tesseract-ocr tesseract-ocr-cat
-      - run: npm ci && uv sync --frozen
+        if: env.STORAGE == 'd1'
+      - if: env.STORAGE == 'd1'
+        run: sudo apt-get update -qq && sudo apt-get install -y poppler-utils tesseract-ocr tesseract-ocr-cat
+      - if: env.STORAGE == 'd1'
+        run: npm ci && uv sync --frozen
       - name: Recull fonts oficials
+        if: env.STORAGE == 'd1'
         env:
           D1_TOKEN: ${{ secrets.D1_TOKEN }}
         run: |
@@ -52,26 +62,29 @@ jobs:
           code=$?
           set -e
           if [ "$code" -eq 2 ]; then
-            echo "::warning::Cobertura parcial en la recollida de $TOWN. Es publiquen les fonts vàlides."
+            echo "::warning::Cobertura parcial en la recollida de $TOWN. Es manté l'històric a D1 i es publiquen les fonts vàlides."
           elif [ "$code" -ne 0 ]; then
             exit "$code"
           fi
       - name: Enriquiment IA opcional
-        if: env.ENABLE_AI == 'yes' && env.HAS_AI_TOKEN == 'true' && env.CF_ACCOUNT_ID != ''
+        if: env.STORAGE == 'd1' && env.ENABLE_AI == 'yes' && env.HAS_AI_TOKEN == 'true' && env.CF_ACCOUNT_ID != ''
         env:
           D1_TOKEN: ${{ secrets.D1_TOKEN }}
           AI_TOKEN: ${{ secrets.AI_TOKEN }}
         run: uv run --frozen python -m pipeline enrich "$TOWN" || echo "::warning::Enriquiment parcial amb IA."
       - name: Publica novetats oficials
+        if: env.STORAGE == 'd1'
         env:
           D1_TOKEN: ${{ secrets.D1_TOKEN }}
         run: uv run --frozen python -m pipeline publish "$TOWN"
       - name: Valida la compilació abans de desar
+        if: env.STORAGE == 'd1'
         run: |
           npm run check
           npm run build
           uv run --frozen python scripts/check_site.py
       - name: Desa els canvis si hi ha novetats
+        if: env.STORAGE == 'd1'
         run: |
           if git diff --quiet -- "municipis/$TOWN/novetats.json"; then
             echo "Cap novetat nova per publicar."

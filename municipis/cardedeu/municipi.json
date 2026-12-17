@@ -74,5 +74,12 @@
       "label": "Convocatòries del Ple de 2026",
       "url": "https://www.cardedeu.cat/ajuntament/ple-municipal/convocatories-del-ple-i-ordre-del-dia/2026-convocatories"
     }
+  ],
+  "corrections": [
+    {
+      "url": "https://bop.diba.cat/anunci/4024641/aprovacio-definitiva-de-l-ordenanca-reguladora-de-la-gestio-dels-residus-municipals-ajuntament-de-cardedeu",
+      "title": "Aprovació inicial de l’Ordenança reguladora de la gestió dels residus municipals (titulada «definitiva» al cercador del BOPB)",
+      "note": "El cercador del BOPB l’etiqueta com a «aprovació definitiva», però el PDF signat (acord Primer, pàg. 7) correspon a l’aprovació inicial amb exposició pública fins al 27/1/2027."
+    }
   ]
 }

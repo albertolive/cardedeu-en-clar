@@ -12,7 +12,7 @@ from urllib.parse import urldefrag, urlsplit
 from zoneinfo import ZoneInfo
 
 import httpx
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from .store import VAR, config, town_dir
 from .taxonomy import SECTIONS, classify, clean_title
@@ -22,6 +22,8 @@ DAILY_MAX = 8
 
 
 class Note(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     title: str = Field(min_length=2, max_length=150)
     summary: str = Field(min_length=5, max_length=1100)
     evidence: str = Field(min_length=10, max_length=500)

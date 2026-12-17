@@ -54,15 +54,21 @@ ACRONYMS = {
 
 PRIVATE_PATTERNS = (
     re.compile(
-        r"\bllist(?:a|es)\s+(?:(?:provisional(?:s)?|definitiv(?:a|es))\s+)?de\s+persones\s+(?:admeses|excloses)(?:\s+i\s+(?:admeses|excloses))?",
+        r"\b(?:llist(?:a|es)|relacio(?:ns)?)\s+(?:(?:provisional(?:s)?|definitiv(?:a|es))\s+)?(?:d'|de\s+)(?:(?:persones|aspirants|candidat(?:s|es))\s+)?(?:admes(?:os|es)|exclos(?:os|es))\b",
         re.IGNORECASE,
     ),
-    re.compile(r"\bresultat\s+(?:valoracio|1a\s+prova|2a\s+prova)", re.IGNORECASE),
+    re.compile(
+        r"\bresultat(?:s)?\s+(?:(?:de\s+(?:la\s+|les\s+|l'|els\s+)?|del\s+)?)?(?:valoracio(?:ns)?|merits|proves|prova|1a\s+prova|2a\s+prova|3a\s+prova|entrevista|proces\s+selectiu)\b",
+        re.IGNORECASE,
+    ),
     re.compile(r"\bproposta\s+(?:de\s+)?nomenament\b", re.IGNORECASE),
     re.compile(r"\bninxol\b|\bdret\s+funerari\b", re.IGNORECASE),
     re.compile(r"\batorgar\s+i\s+desestimar\b", re.IGNORECASE),
     re.compile(r"\bcomptabilitzacio\s+de\s+despeses\b", re.IGNORECASE),
-    re.compile(r"\bconvocatoria\s+(?:prova|1a\s+prova|2a\s+prova)\b", re.IGNORECASE),
+    re.compile(
+        r"\bconvocatoria\s+(?:de\s+la\s+|d')?(?:prova|1a\s+prova|2a\s+prova|3a\s+prova|entrevista)\b",
+        re.IGNORECASE,
+    ),
 )
 
 CATEGORY_TO_SECTION = {
@@ -89,8 +95,8 @@ CATEGORY_TO_SECTION = {
 
 SECTION_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Urbanisme", ("poum", "urbanistic", "planejament", "llicencia d'obres")),
-    ("Territori", ("serreta", "mobilitat", "rodalies", "carretera", "camins")),
-    ("Cures", ("ajuts habitatge", "prestacions", "atencio domiciliaria", "ajuda a domicili", "casals", "gent gran", "serveis socials")),
+    ("Territori", ("serreta", "mobilitat", "rodalies", "carretera", "cami", "camins")),
+    ("Cures", ("ajuts habitatge", "prestacions", "atencio domiciliaria", "ajuda a domicili", "casals", "gent gran", "serveis socials", "violencies masclistes")),
     ("Ordenances", ("ordenanca", "reglament", "normativa", "preus publics", "taxes")),
     ("Participació", ("pressupostos participatius", "pressupost participatiu")),
     ("Diners públics", ("pressupost", "modificacio de credit", "modificacio credit", "modificacio pressupostaria", "subvencio", "suplement de credit", "credit extraordinari")),
@@ -98,7 +104,7 @@ SECTION_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Medi ambient", ("educacio ambiental", "peam", "residus", "reciclem", "reciclatge", "arbres", "riera", "torrent", "ambiental", "bomba de calor", "aerotermica", "energia")),
     ("Educació", ("escola", "bressol", "institut", "preinscripcio", "matricula", "beques", "educacio")),
     ("Participació", ("consulta publica", "participacio", "eleccions", "votar", "regidores i regidors de barri", "regidores i regidors de barris", "ple municipal")),
-    ("Infància", ("esport", "esportiu", "infancia", "joves", "violencies", "gim10", "club")),
+    ("Infància", ("esport", "esportiu", "infancia", "joves", "violencies en l'ambit esportiu", "gim10", "club")),
     ("Ocupació", ("curs d'atencio", "formacio", "mongia", "borsa de treball", "proces de seleccio", "proces selectiu", "plantilla de personal", "mercat", "comerc")),
     ("Cultura", ("museu", "exposicio", "teatre", "tac", "concert", "sibil", "fira", "biblioteca", "cultura", "documental", "nadal")),
     ("Administració", ("butlleti municipal", "calendari", "ajuntament")),

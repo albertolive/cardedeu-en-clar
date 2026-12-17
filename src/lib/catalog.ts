@@ -4,7 +4,16 @@ import { z } from 'astro/zod';
 const slug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 const url = z.url({ protocol: /^https$/ });
 const text = z.string().trim().min(1);
+const optionalText = z.preprocess(
+  (v) => (typeof v === 'string' && !v.trim() ? null : v),
+  text.nullable(),
+);
 const source = z.object({ label: text, url });
+const correction = z.object({
+  url,
+  title: text.optional(),
+  note: text.optional(),
+});
 
 const feed = source.extend({
   kind: z.enum(['rss', 'page', 'etauler', 'bopb']),
@@ -20,6 +29,7 @@ const config = z.object({
   newsletter: url.nullable(),
   feeds: z.array(feed),
   manual: z.array(source),
+  corrections: z.array(correction).optional(),
 });
 
 const story = z.object({
@@ -61,11 +71,11 @@ const novetat = z.object({
   source: z.enum(['Ajuntament', 'e-Tauler', 'BOPB', 'DOGC']),
   sourceUrl: url,
   section: text,
-  topic: text.nullable(),
+  topic: optionalText,
   published: z.iso.date(),
   expires: z.iso.date().nullable(),
   kind: z.enum(['noticia', 'edicte', 'anunci']),
-  note: text.nullable(),
+  note: optionalText,
 });
 
 const novetatsFeed = z.object({

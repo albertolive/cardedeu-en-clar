@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-17T16:39:53+00:00",
+  "updated": "2026-12-17T17:29:10+00:00",
   "items": [
     {
       "id": "e6b56bc08cfc596c",
@@ -122,24 +122,24 @@
       "note": "Publicació oficial al Butlletí Oficial de la Província de Barcelona."
     },
     {
+      "id": "e4893133f7d54df7",
+      "title": "Aprovació inicial de l’Ordenança reguladora de la gestió dels residus municipals (titulada «definitiva» al cercador del BOPB)",
+      "source": "BOPB",
+      "sourceUrl": "https://bop.diba.cat/anunci/4024641/aprovacio-definitiva-de-l-ordenanca-reguladora-de-la-gestio-dels-residus-municipals-ajuntament-de-cardedeu",
+      "section": "Ordenances",
+      "topic": "Gestió dels residus",
+      "published": "2026-12-11",
+      "expires": null,
+      "kind": "anunci",
+      "note": "El cercador del BOPB l’etiqueta com a «aprovació definitiva», però el PDF signat (acord Primer, pàg. 7) correspon a l’aprovació inicial amb exposició pública fins al 27/1/2027."
+    },
+    {
       "id": "2f3ce4eba64b5127",
       "title": "Aprovació del Programa de participació ciutadana de l’avanç del Pla d’ordenació urbanística municipal (POUM)",
       "source": "BOPB",
       "sourceUrl": "https://bop.diba.cat/anunci/4024848/aprovacio-del-programa-de-participacio-ciutadana-de-l-avanc-del-pla-d-ordenacio-urbanistica-municipal-poum-ajuntament-de-cardedeu",
       "section": "Urbanisme",
       "topic": "El nou POUM",
-      "published": "2026-12-11",
-      "expires": null,
-      "kind": "anunci",
-      "note": "Publicació oficial al Butlletí Oficial de la Província de Barcelona."
-    },
-    {
-      "id": "e4893133f7d54df7",
-      "title": "Aprovació definitiva de l’Ordenança reguladora de la gestió dels residus municipals",
-      "source": "BOPB",
-      "sourceUrl": "https://bop.diba.cat/anunci/4024641/aprovacio-definitiva-de-l-ordenanca-reguladora-de-la-gestio-dels-residus-municipals-ajuntament-de-cardedeu",
-      "section": "Ordenances",
-      "topic": "Gestió dels residus",
       "published": "2026-12-11",
       "expires": null,
       "kind": "anunci",
@@ -540,6 +540,186 @@
       "expires": null,
       "kind": "noticia",
       "note": null
+    },
+    {
+      "id": "21159e4ee539fb73",
+      "title": "29N Eleccions Generals 2026",
+      "source": "Ajuntament",
+      "sourceUrl": "https://www.cardedeu.cat/actualitat/avisos/29n-eleccions-generals-2026.html",
+      "section": "Participació",
+      "topic": null,
+      "published": "2026-11-27",
+      "expires": null,
+      "kind": "noticia",
+      "note": null
+    },
+    {
+      "id": "8d734295a590b7a1",
+      "title": "L’Ajuntament de Cardedeu organitza un taller d’autoprotecció davant les inundacions",
+      "source": "Ajuntament",
+      "sourceUrl": "https://www.cardedeu.cat/actualitat/noticies/lajuntament-de-cardedeu-organitza-un-taller-dautoproteccio-davant-les-inundacions.html",
+      "section": "Administració",
+      "topic": null,
+      "published": "2026-11-26",
+      "expires": null,
+      "kind": "noticia",
+      "note": null
+    },
+    {
+      "id": "4b7ccb6fbe4c0592",
+      "title": "Aprovació del Protocol intern per a la prevenció, la detecció, actuació, seguiment i resolució de situacions d’assetjament psicològic laboral, ciberassetjament laboral, assetjament sexual, assetjament per raó de sexe…",
+      "source": "BOPB",
+      "sourceUrl": "https://bop.diba.cat/anunci/4019862/aprovacio-del-protocol-intern-per-a-la-prevencio-la-deteccio-actuacio-seguiment-i-resolucio-de-situacions-d-assetjament-psicologic-laboral-ciberassetjament-laboral-assetjament-sexual-assetjament-per-rao-de-sexe-per-orientacio-sexual-identitat-de-genere-expressio-de-genere-i-altres-discriminacions-a-la-feina-ajuntament-de-cardedeu",
+      "section": "Administració",
+      "topic": null,
+      "published": "2026-11-25",
+      "expires": null,
+      "kind": "anunci",
+      "note": "Publicació oficial al Butlletí Oficial de la Província de Barcelona."
+    },
+    {
+      "id": "db547804c384f972",
+      "title": "“Embaràs actiu”, el nou programa municipal per a un embaràs saludable",
+      "source": "Ajuntament",
+      "sourceUrl": "https://www.cardedeu.cat/actualitat/noticies/embaras-actiu-el-nou-programa-municipal-per-a-un-embaras-saludable.html",
+      "section": "Administració",
+      "topic": null,
+      "published": "2026-11-25",
+      "expires": null,
+      "kind": "noticia",
+      "note": null
+    },
+    {
+      "id": "48c05f79ed3247ee",
+      "title": "Tasques de condicionament al camí de Can Bordoi",
+      "source": "Ajuntament",
+      "sourceUrl": "https://www.cardedeu.cat/actualitat/avisos/tasques-de-condicionament-al-cami-de-can-bordoi.html",
+      "section": "Territori",
+      "topic": null,
+      "published": "2026-11-25",
+      "expires": null,
+      "kind": "noticia",
+      "note": null
+    },
+    {
+      "id": "1832c8b24c2309f6",
+      "title": "Siluetes contra les violències masclistes en diferents equipaments municipals",
+      "source": "Ajuntament",
+      "sourceUrl": "https://www.cardedeu.cat/actualitat/noticies/siluetes-contra-les-violencies-masclistes-en-diferents-equipaments-municipals.html",
+      "section": "Cures",
+      "topic": null,
+      "published": "2026-11-23",
+      "expires": null,
+      "kind": "noticia",
+      "note": null
+    },
+    {
+      "id": "902755a1861d8361",
+      "title": "Ple municipal ordinari el dijous 26 de novembre, 18 h",
+      "source": "Ajuntament",
+      "sourceUrl": "https://www.cardedeu.cat/actualitat/noticies/ple-municipal-ordinari-el-dijous-26-de-novembre-18-h.html",
+      "section": "Participació",
+      "topic": "Gestió dels residus",
+      "published": "2026-11-23",
+      "expires": null,
+      "kind": "noticia",
+      "note": null
+    },
+    {
+      "id": "3657833dbd24b74e",
+      "title": "L’encesa dels llums dona el tret de sortida al Nadal a Cardedeu",
+      "source": "Ajuntament",
+      "sourceUrl": "https://www.cardedeu.cat/actualitat/noticies/lencesa-dels-llums-dona-el-tret-de-sortida-al-nadal-a-cardedeu.html",
+      "section": "Cultura",
+      "topic": null,
+      "published": "2026-11-23",
+      "expires": null,
+      "kind": "noticia",
+      "note": null
+    },
+    {
+      "id": "f12850b4456a7ccd",
+      "title": "Al·legacions i llistes definitives habitatges HPO",
+      "source": "Ajuntament",
+      "sourceUrl": "https://www.cardedeu.cat/actualitat/avisos/allegacions-i-llistes-definitives-habitatges-hpo.html",
+      "section": "Administració",
+      "topic": null,
+      "published": "2026-11-23",
+      "expires": null,
+      "kind": "noticia",
+      "note": null
+    },
+    {
+      "id": "e8e5c244124d8d96",
+      "title": "Teia Llorens guanya el Concurs Postal de Nadal 2026",
+      "source": "Ajuntament",
+      "sourceUrl": "https://www.cardedeu.cat/actualitat/noticies/teia-llorens-guanya-el-concurs-postal-de-nadal-2026.html",
+      "section": "Cultura",
+      "topic": null,
+      "published": "2026-11-20",
+      "expires": null,
+      "kind": "noticia",
+      "note": null
+    },
+    {
+      "id": "6eabc92804fa463e",
+      "title": "4a edició del Fest-IN, la festa de la inclusivitat",
+      "source": "Ajuntament",
+      "sourceUrl": "https://www.cardedeu.cat/actualitat/noticies/4a-edicio-del-fest-in-la-festa-de-la-inclusivitat.html",
+      "section": "Administració",
+      "topic": null,
+      "published": "2026-11-20",
+      "expires": null,
+      "kind": "noticia",
+      "note": null
+    },
+    {
+      "id": "310c8e6847620869",
+      "title": "Ressona Jove celebra la seva tercera edició amb deu concerts íntims en espais singulars i un concert amb el violoncel·lista guanyador del Concurs Impuls al TAC",
+      "source": "Ajuntament",
+      "sourceUrl": "https://www.cardedeu.cat/actualitat/noticies/ressona-jove-celebra-la-seva-tercera-edicio-amb-deu-concerts-intims-en-espais-singulars-i-un-concert-amb-el-violoncellista-guanyador-del-concurs-impuls-al-tac.html",
+      "section": "Cultura",
+      "topic": "Agenda cultural",
+      "published": "2026-11-19",
+      "expires": null,
+      "kind": "noticia",
+      "note": null
+    },
+    {
+      "id": "3d0ca73d22abe0e5",
+      "title": "Consulta publica per elaborar un reglament per l’avança del POUM",
+      "source": "e-Tauler",
+      "sourceUrl": "https://tauler.seu-e.cat/detall?idEns=804620002&idEdicte=ANU20261118113831",
+      "section": "Urbanisme",
+      "topic": "El nou POUM",
+      "published": "2026-11-18",
+      "expires": "2026-12-18",
+      "kind": "edicte",
+      "note": "Matèria: Urbanisme. Exposició pública oficial fins al 18/12/2026."
+    },
+    {
+      "id": "92590db26e88beb0",
+      "title": "Aprovacio definitiva projecte executiu de bomba de calor aerotèrmica per substituir el gas natural en la producció de calor a l’edifici casal de la gent gran de Cardedeu",
+      "source": "e-Tauler",
+      "sourceUrl": "https://tauler.seu-e.cat/detall?idEns=804620002&idEdicte=ANU20261117085623",
+      "section": "Cures",
+      "topic": null,
+      "published": "2026-11-17",
+      "expires": "2027-01-17",
+      "kind": "edicte",
+      "note": "Matèria: Contractació pública. Exposició pública oficial fins al 17/1/2027."
+    },
+    {
+      "id": "cc7dd4deaead332e",
+      "title": "Aprovació inicial de l’ordenança no fiscal reguladora de la prestació patrimonial de caràcter públic no tributari pel servei de clavegueram",
+      "source": "e-Tauler",
+      "sourceUrl": "https://tauler.seu-e.cat/detall?idEns=804620002&idEdicte=ANU20261112090349",
+      "section": "Ordenances",
+      "topic": null,
+      "published": "2026-11-13",
+      "expires": "2026-12-28",
+      "kind": "edicte",
+      "note": "Matèria: Ordenances i reglaments. Exposició pública oficial fins al 28/12/2026."
     }
   ]
 }

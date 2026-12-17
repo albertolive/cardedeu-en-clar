@@ -648,7 +648,8 @@ details a,
   flex-wrap: wrap;
   margin: 20px 0;
 }
-.filters button {
+.filters button,
+.reset-filter {
   padding: 8px 15px;
   border: 1px solid var(--line);
   border-radius: 30px;
@@ -664,8 +665,19 @@ details a,
 .empty {
   padding: 18px 0;
 }
+.empty:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
 .empty a {
   text-decoration: underline;
+}
+.reset-filter {
+  display: inline-flex;
+  align-items: center;
+  padding: 10px 16px;
 }
 .topics {
   display: grid;
@@ -710,10 +722,6 @@ input {
   border: 0;
   min-width: 0;
   font-size: 1.15rem;
-}
-input[type='search']::-webkit-search-cancel-button {
-  -webkit-appearance: none;
-  appearance: none;
 }
 details {
   margin: 18px 0 24px;

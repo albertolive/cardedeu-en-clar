@@ -305,8 +305,15 @@ class PipelineTests(TestCase):
         self.assertFalse(is_public("LLISTA PROVISIONAL DE PERSONES ADMESES I EXCLOSES"))
         self.assertFalse(is_public("Llistes de persones admeses i excloses"))
         self.assertFalse(is_public("Llista definitiva de persones excloses"))
+        self.assertFalse(is_public("Llista definitiva d’admesos i exclosos"))
+        self.assertFalse(is_public("Relació provisional d'aspirants admesos i exclosos"))
+        self.assertFalse(is_public("Resultats de la 1a prova del procés selectiu"))
+        self.assertFalse(is_public("Resultats valoració de mèrits"))
         self.assertFalse(is_public("Canvi de titularitat del nínxol 14 del cementiri"))
         self.assertTrue(is_public("Horari d'obertura del cementiri municipal per Tots Sants"))
+        self.assertTrue(is_public("Bases reguladores del procés selectiu d'arquitecte/a"))
+        self.assertTrue(is_public("Convocatòria del procés selectiu de borsa de treball"))
+        self.assertTrue(is_public("Resultats de la consulta pública del POUM"))
         self.assertTrue(is_public("Ordenança de gestió dels residus municipals"))
         self.assertFalse(
             classify("Anunci del tauler", "Llista provisional de persones admeses")["public"]
@@ -360,6 +367,33 @@ class PipelineTests(TestCase):
                 published="2026-02-31",
                 kind="noticia",
             )
+        with self.assertRaises(ValueError):
+            Note(
+                title="Títol",
+                summary="     ",
+                evidence="fragment vàlid",
+                verify="Verifica",
+            )
+        normalized = NovetatItem(
+            id="12345678",
+            title="Avís amb nota en blanc",
+            source="Ajuntament",
+            sourceUrl="https://www.cardedeu.cat/blank-note",
+            section="Administració",
+            published="2026-12-16",
+            kind="noticia",
+            note="   ",
+        )
+        self.assertIsNone(normalized.note)
+        record(
+            self.db,
+            "cardedeu",
+            "https://www.cardedeu.cat/no-meta",
+            "Ordenances fiscals",
+            "Pàgina sense metadades prèvies",
+            "2026-12-16",
+            NOW.isoformat(),
+        )
         save_meta(
             self.db,
             "cardedeu",
@@ -377,6 +411,22 @@ class PipelineTests(TestCase):
             "2026-12-16",
             NOW.isoformat(),
         )
+        save_meta(
+            self.db,
+            "cardedeu",
+            "https://bop.diba.cat/anunci/4024641/ordenanca",
+            "BOPB",
+            "anunci",
+        )
+        record(
+            self.db,
+            "cardedeu",
+            "https://bop.diba.cat/anunci/4024641/ordenanca",
+            "Aprovació definitiva de l’ordenança",
+            "Text oficial del BOPB.",
+            "2026-12-11",
+            NOW.isoformat(),
+        )
         with TemporaryDirectory() as tmp:
             tdir = Path(tmp) / "cardedeu"
             (tdir / "edicions").mkdir(parents=True)
@@ -388,6 +438,13 @@ class PipelineTests(TestCase):
                         "timezone": "Europe/Madrid",
                         "feeds": [],
                         "manual": [],
+                        "corrections": [
+                            {
+                                "url": "https://bop.diba.cat/anunci/4024641/ordenanca",
+                                "title": "Aprovació inicial de l’ordenança (correcció verificada)",
+                                "note": "El text signat correspon a l’aprovació inicial.",
+                            }
+                        ],
                     }
                 )
             )
@@ -404,15 +461,58 @@ class PipelineTests(TestCase):
                 second_text = (tdir / "novetats.json").read_text()
         self.assertTrue(changed1)
         self.assertFalse(changed2)
-        self.assertEqual(count1, 2)
-        self.assertEqual(count2, 2)
+        self.assertEqual(count1, 3)
+        self.assertEqual(count2, 3)
         self.assertEqual(first_text, second_text)
         self.assertNotIn("Text privat amb dades sensibles", first_text)
+        self.assertNotIn("/no-meta", first_text)
         parsed_feed = json.loads(first_text)
         bad_exp_item = next(
             it for it in parsed_feed["items"] if it["sourceUrl"].endswith("/bad-exp")
         )
         self.assertIsNone(bad_exp_item["expires"])
+        corrected = next(
+            it for it in parsed_feed["items"] if it["sourceUrl"].endswith("/4024641/ordenanca")
+        )
+        self.assertEqual(
+            corrected["title"], "Aprovació inicial de l’ordenança (correcció verificada)"
+        )
+        self.assertEqual(corrected["note"], "El text signat correspon a l’aprovació inicial.")
+
+    def test_active_deadlines_survive_news_cap(self):
+        save_meta(
+            self.db,
+            "cardedeu",
+            "https://tauler.seu-e.cat/detall?idEns=804620002&idEdicte=OPEN1",
+            "e-Tauler",
+            "edicte",
+            expires="2027-01-15",
+        )
+        record(
+            self.db,
+            "cardedeu",
+            "https://tauler.seu-e.cat/detall?idEns=804620002&idEdicte=OPEN1",
+            "Consulta pública antiga però encara oberta",
+            "Exposició pública municipal activa.",
+            "2026-10-01",
+            NOW.isoformat(),
+        )
+        for i in range(50):
+            url = f"https://www.cardedeu.cat/noticia-{i:02d}"
+            save_meta(self.db, "cardedeu", url, "Ajuntament", "noticia")
+            record(
+                self.db,
+                "cardedeu",
+                url,
+                f"Notícia municipal recent {i:02d}",
+                "Text informatiu municipal.",
+                "2026-12-15",
+                NOW.isoformat(),
+            )
+        items = build_novetats(self.db, "cardedeu", now=NOW)
+        urls = {it["sourceUrl"] for it in items}
+        self.assertIn("https://tauler.seu-e.cat/detall?idEns=804620002&idEdicte=OPEN1", urls)
+        self.assertEqual(len(items), 46)
 
     def test_history_keeps_latest_topic_for_repeated_source(self):
         with TemporaryDirectory() as tmp:

@@ -30,7 +30,7 @@ const badgeClass = (s: string) =>
   <div data-radar={filterable ? 'true' : undefined}>
     {town.radar.updated && !compact && (
       <p class="stamp">
-        Darrera comprovació automàtica: {niceStamp(town.radar.updated, town.timezone)}
+        Darrera actualització de les novetats: {niceStamp(town.radar.updated, town.timezone)}
       </p>
     )}
     {filterable && sources.length > 1 && (
@@ -98,7 +98,10 @@ const badgeClass = (s: string) =>
     </div>
     {filterable && (
       <p class="empty" data-empty hidden>
-        Cap document oficial coincideix amb aquesta selecció.
+        <span>Cap document oficial coincideix amb aquesta selecció.</span>
+        <button type="button" class="reset-filter" data-reset>
+          Mostra tots els documents
+        </button>
       </p>
     )}
   </div>
@@ -111,9 +114,24 @@ const badgeClass = (s: string) =>
       const secBtns = root.querySelectorAll<HTMLButtonElement>('button[data-section]');
       const countEl = root.querySelector<HTMLElement>('[data-count]');
       const emptyEl = root.querySelector<HTMLElement>('[data-empty]');
+      const resetBtn = root.querySelector<HTMLButtonElement>('[data-reset]');
+      const validSources = new Set(rows.map((r) => r.dataset.source || '').filter(Boolean));
+      const validSections = new Set(rows.map((r) => r.dataset.section || '').filter(Boolean));
       const params = new URLSearchParams(location.search);
-      let activeSource = params.get('font') || '';
-      let activeSection = params.get('seccio') || '';
+      const rawSource = params.get('font') || '';
+      const rawSection = params.get('seccio') || '';
+      let activeSource = validSources.has(rawSource) ? rawSource : '';
+      let activeSection = validSections.has(rawSection) ? rawSection : '';
+      const syncUrl = () => {
+        const next = new URL(location.href);
+        if (activeSource) next.searchParams.set('font', activeSource);
+        else next.searchParams.delete('font');
+        if (activeSection) next.searchParams.set('seccio', activeSection);
+        else next.searchParams.delete('seccio');
+        history.replaceState(null, '', next);
+      };
+
+      if ((rawSource && !activeSource) || (rawSection && !activeSection)) syncUrl();
 
       const syncButtons = (
         buttons: NodeListOf<HTMLButtonElement>,
@@ -148,24 +166,28 @@ const badgeClass = (s: string) =>
       const bindGroup = (
         buttons: NodeListOf<HTMLButtonElement>,
         key: 'source' | 'section',
-        param: 'font' | 'seccio',
         setActive: (v: string) => void,
       ) => {
         buttons.forEach((b) => {
           b.onclick = () => {
-            const value = b.dataset[key] || '';
-            setActive(value);
-            const next = new URL(location.href);
-            if (value) next.searchParams.set(param, value);
-            else next.searchParams.delete(param);
-            history.replaceState(null, '', next);
+            setActive(b.dataset[key] || '');
+            syncUrl();
             apply();
           };
         });
       };
 
-      bindGroup(srcBtns, 'source', 'font', (v) => (activeSource = v));
-      bindGroup(secBtns, 'section', 'seccio', (v) => (activeSection = v));
+      if (resetBtn) {
+        resetBtn.onclick = () => {
+          activeSource = '';
+          activeSection = '';
+          syncUrl();
+          apply();
+        };
+      }
+
+      bindGroup(srcBtns, 'source', (v) => (activeSource = v));
+      bindGroup(secBtns, 'section', (v) => (activeSection = v));
       apply();
     }
   </script>

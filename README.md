@@ -27,7 +27,7 @@ npm run preview
 ## Com funciona
 
 - `municipis/<vila>/` conté les dades públiques versionades en Git:
-  - `municipi.json`: configuració de la vila i fonts oficials (`rss`, `page`, `etauler`, `bopb` i `manual`).
+  - `municipi.json`: configuració de la vila, fonts oficials (`rss`, `page`, `etauler`, `bopb` i `manual`) i correccions verificades opcionals (`corrections`) per qualificar títols oficials erronis sense alterar l’enllaç original.
   - `edicions/AAAA-MM.json`: números mensuals editats i revisats manualment. Cap procés automàtic els sobreescriu.
   - `terminis.json`: dates clau verificades manualment.
   - `novetats.json`: activitat oficial recent publicada automàticament pel cron diari (`pipeline publish`). Només inclou metadades oficials (títols, enllaços HTTPS, dates, seccions, dossiers i notes factuals, mai textos generats per IA) i filtra pel filtre de privadesa (`pipeline/taxonomy.py`) avisos amb patrons de dades personals (llistes nominals de processos selectius o nínxols) tant al títol com al text recollit.
@@ -52,8 +52,8 @@ uv run --frozen python -m pipeline draft cardedeu --month 2026-12
 ## Automatització i allotjament
 
 - `.github/workflows/check.yml`: executa Ruff, `astro check`, proves unitàries, prova de dos municipis, compilació i verificació completa d’HTML, SEO, capçaleres, enllaços, imatges, RSS i sitemap.
-- `.github/workflows/sync.yml`: cron diari a les 05:17 UTC (i execució manual). Recull fonts oficials, actualitza `novetats.json`, valida la compilació i fa `commit` a `main` només quan hi ha novetats.
-- `.github/workflows/deploy.yml`: compila el web estàtic i el desplega a Cloudflare Workers Static Assets (`wrangler.jsonc`) en cada actualització de `main` o després del cron diari quan `CLOUDFLARE_API_TOKEN` i `CLOUDFLARE_ACCOUNT_ID` són configurats.
+- `.github/workflows/sync.yml`: cron diari a les 05:17 UTC (i execució manual). Requereix emmagatzematge persistent Cloudflare D1 (`D1_TOKEN`, `CF_ACCOUNT_ID` i `D1_DATABASE_ID`) per recollir fonts oficials, conservar l’històric davant caigudes parcials, actualitzar `novetats.json`, validar la compilació i fer `commit` a `main` només quan hi ha novetats.
+- `.github/workflows/deploy.yml`: compila el web estàtic i el desplega a Cloudflare Workers Static Assets (`wrangler.jsonc`) en cada actualització de `main` o després del cron diari quan `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` i la variable de repositori `SITE_URL` (origen HTTPS de producció) són configurats. Sense credencials de Cloudflare, només valida la compilació.
 
 ## Mailrelay
 

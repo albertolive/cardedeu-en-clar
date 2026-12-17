@@ -63,6 +63,14 @@ class NovetatItem(BaseModel):
             raise ValueError(f"Secció desconeguda: {value}")
         return value
 
+    @field_validator("note", mode="before")
+    @classmethod
+    def normalize_note(cls, value: str | None) -> str | None:
+        if isinstance(value, str):
+            value = value.strip()
+            return value or None
+        return value
+
 
 class NovetatsFeed(BaseModel):
     updated: str
@@ -71,8 +79,9 @@ class NovetatsFeed(BaseModel):
 
 def _factual_note(row, expires: str | None) -> str | None:
     bits = []
-    if row["category"]:
-        bits.append(f"Matèria: {row['category']}.")
+    category = (row["category"] or "").strip()
+    if category:
+        bits.append(f"Matèria: {category}.")
     if expires:
         y, m, d = expires.split("-")
         bits.append(f"Exposició pública oficial fins al {int(d)}/{int(m)}/{y}.")
@@ -82,12 +91,25 @@ def _factual_note(row, expires: str | None) -> str | None:
     return text if text and is_public(text) else None
 
 
+def _fit_title(title: str, limit: int = 220) -> str:
+    if len(title) <= limit:
+        return title
+    cut = title[: limit - 1].rsplit(" ", 1)[0].rstrip(" ,;:-")
+    return (cut or title[: limit - 1]) + "…"
+
+
 def build_novetats(db, town, *, now=None) -> list[dict]:
     cfg = config(town)
     tz = ZoneInfo(cfg["timezone"])
     now = now or datetime.now(UTC)
+    today = now.astimezone(tz).date().isoformat()
     cutoff = (now.astimezone(tz).date() - timedelta(days=LOOKBACK_DAYS)).isoformat()
     known, existing_topics = history(town)
+    corrections = {
+        entry["url"]: entry
+        for entry in cfg.get("corrections", [])
+        if isinstance(entry, dict) and entry.get("url")
+    }
 
     rows = db.execute(
         """SELECT v.url, v.title, v.published, v.seen, v.excerpt, v.parent, v.digest,
@@ -113,7 +135,7 @@ def build_novetats(db, town, *, now=None) -> list[dict]:
         url = r["url"]
         if url in seen_urls:
             continue
-        kind = r["kind"] or "noticia"
+        kind = r["kind"]
         if kind not in ("noticia", "edicte", "anunci"):
             continue
         source = r["source"] if r["source"] in SOURCES else "Ajuntament"
@@ -123,7 +145,7 @@ def build_novetats(db, town, *, now=None) -> list[dict]:
         if not published:
             continue
         expires = _valid_iso_date(r["expires"])
-        if published < cutoff and not (expires and expires >= now.astimezone(tz).date().isoformat()):
+        if published < cutoff and not (expires and expires >= today):
             continue
 
         title = clean_title(r["title"])
@@ -136,6 +158,11 @@ def build_novetats(db, town, *, now=None) -> list[dict]:
         if not routed["public"]:
             continue
 
+        corr = corrections.get(url)
+        display_title = clean_title(corr["title"]) if corr and corr.get("title") else title
+        if not is_public(display_title):
+            continue
+
         dedupe_key = (source, published, norm(title)[:80])
         if dedupe_key in seen_keys:
             continue
@@ -146,11 +173,16 @@ def build_novetats(db, town, *, now=None) -> list[dict]:
         section = resolve_section(routed, note_obj)
         known_match = known.get(url)
         topic = (known_match[1] if known_match else None) or routed["topic"]
+        note = _factual_note(r, expires)
+        if corr and corr.get("note"):
+            corr_note = corr["note"].strip()
+            if corr_note and is_public(corr_note):
+                note = corr_note
 
         items.append(
             NovetatItem(
                 id=sha256(url.encode()).hexdigest()[:16],
-                title=title[:220],
+                title=_fit_title(display_title),
                 source=source,
                 sourceUrl=url,
                 section=section,
@@ -158,12 +190,16 @@ def build_novetats(db, town, *, now=None) -> list[dict]:
                 published=published,
                 expires=expires,
                 kind=kind,
-                note=_factual_note(r, expires),
+                note=note,
             )
         )
 
     items.sort(key=lambda it: (it.published, it.source, it.title, it.id), reverse=True)
-    return [it.model_dump() for it in items[:MAX_ITEMS]]
+    active = [it for it in items if it.expires and it.expires >= today]
+    recent = [it for it in items if not (it.expires and it.expires >= today)][:MAX_ITEMS]
+    kept = active + recent
+    kept.sort(key=lambda it: (it.published, it.source, it.title, it.id), reverse=True)
+    return [it.model_dump() for it in kept]
 
 
 def publish(db, town, *, now=None) -> tuple[bool, int]:
