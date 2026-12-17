@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, ConfigDict, Field
 
 from .collect import is_reusable_image
-from .llm import DEFAULT_CHAIN, complete_json, extract_json_model
+from .llm import DEFAULT_CHAIN, LLMQuotaExceeded, complete_json, extract_json_model
 from .store import VAR, config, town_dir
 from .taxonomy import SECTIONS, classify, clean_title, is_public, norm
 
@@ -59,7 +59,15 @@ class DraftEdition(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     title: str = Field(min_length=4, max_length=100)
-    articles: list[DraftArticle] = Field(min_length=1, max_length=7)
+    articles: list[DraftArticle] = Field(min_length=1, max_length=6)
+
+
+def _trim_text(value: str, limit: int) -> str:
+    clean_val = " ".join(value.split())
+    if len(clean_val) <= limit:
+        return clean_val
+    cut = clean_val[: limit - 1].rsplit(" ", 1)[0].rstrip(".,;:·- ")
+    return (cut or clean_val[: limit - 1]) + "…"
 
 
 def parse_note(raw: str | None) -> Note | None:
@@ -76,13 +84,18 @@ def parse_ai_payload(payload):
     return extract_json_model(payload, Note)
 
 
-def infer(row):
+def infer(row, *, before_call=None):
     instructions = Path(__file__).with_name("prompt.txt").read_text()
     user_content = json.dumps(
         {"title": row["title"], "document": row["excerpt"]}, ensure_ascii=False
     )
     return complete_json(
-        instructions, user_content, Note, max_tokens=1000, temperature=0.1
+        instructions,
+        user_content,
+        Note,
+        max_tokens=1000,
+        temperature=0.1,
+        before_call=before_call,
     )
 
 
@@ -109,15 +122,20 @@ def enrich(db, town, provider=infer):
     )
     done = set()
     rejected = set()
+    day = now.date().isoformat()
     for row in rows:
         if row["digest"] in done or row["digest"] in rejected:
             continue
         if not is_public(row["title"]) or not is_public(row["excerpt"]):
             continue
-        if not reserve(db, now.date().isoformat()):
+        if provider is not infer and not reserve(db, day):
             break
         try:
-            outcome = provider(row)
+            outcome = (
+                provider(row, before_call=lambda: reserve(db, day))
+                if provider is infer
+                else provider(row)
+            )
             if isinstance(outcome, Note):
                 note, used_model = outcome, MODEL
             else:
@@ -126,6 +144,8 @@ def enrich(db, town, provider=infer):
                 raise ValueError("Cita inexacta")
             if note.section and note.section not in SECTIONS:
                 note.section = None
+        except LLMQuotaExceeded:
+            break
         except ValueError:
             db.execute(
                 "INSERT OR IGNORE INTO rejected_notes VALUES(?,?,?)",
@@ -358,6 +378,8 @@ def compose_edition(db, town: str, month: str, *, caller=None, force: bool = Fal
     first = datetime.strptime(month, "%Y-%m").replace(tzinfo=tz)
     after = first.replace(year=first.year + first.month // 12, month=first.month % 12 + 1)
 
+    start_iso = first.astimezone(UTC).isoformat()
+    end_iso = after.astimezone(UTC).isoformat()
     rows = db.execute(
         """SELECT v.url, v.title, v.published, v.seen, v.excerpt, v.digest, v.parent,
                   m.source, m.kind, m.category, m.expires,
@@ -370,12 +392,16 @@ def compose_edition(db, town: str, month: str, *, caller=None, force: bool = Fal
              AND v.seen>=? AND v.seen<?
              AND NOT EXISTS (
                SELECT 1 FROM versions n
-               WHERE n.town=v.town AND n.url=v.url AND n.revision>v.revision
+               WHERE n.town=v.town AND n.url=v.url
+                 AND n.seen>=? AND n.seen<?
+                 AND n.revision>v.revision
              )
            ORDER BY coalesce(v.published, substr(v.seen, 1, 10)) DESC, v.url ASC""",
         town,
-        first.astimezone(UTC).isoformat(),
-        after.astimezone(UTC).isoformat(),
+        start_iso,
+        end_iso,
+        start_iso,
+        end_iso,
     )
 
     known, existing_topics = history(town)
@@ -463,15 +489,19 @@ def compose_edition(db, town: str, month: str, *, caller=None, force: bool = Fal
     existing_topic_by_slug = {_slugify(t): t for t in existing_topics}
     used_slugs: set[str] = set()
     articles = []
-    for art in draft.articles:
+    for art in draft.articles[:6]:
         verified_sources = []
         seen_src_urls: set[str] = set()
         for src in art.sources:
             clean_url = urldefrag(src.url).url
             if clean_url in by_url and clean_url not in seen_src_urls:
-                seen_src_urls.add(clean_url)
                 label = src.label.strip() or by_url[clean_url]["title"]
-                verified_sources.append({"label": label[:180], "url": clean_url})
+                if not is_public(label):
+                    label = by_url[clean_url]["title"]
+                if not is_public(label):
+                    continue
+                seen_src_urls.add(clean_url)
+                verified_sources.append({"label": _trim_text(label, 180), "url": clean_url})
         if not verified_sources:
             continue
 
@@ -485,7 +515,10 @@ def compose_edition(db, town: str, month: str, *, caller=None, force: bool = Fal
         ):
             continue
 
-        slug = _slugify(art.slug or art.title)[:60].rstrip("-") or "article"
+        safe_slug_src = (
+            art.slug if art.slug and is_public(art.slug.replace("-", " ")) else art.title
+        )
+        slug = _slugify(safe_slug_src)[:60].rstrip("-") or "article"
         base_slug = slug
         suffix = 2
         while slug in used_slugs:
@@ -502,8 +535,8 @@ def compose_edition(db, town: str, month: str, *, caller=None, force: bool = Fal
             "slug": slug,
             "section": section,
             "topic": topic,
-            "title": art.title.strip(),
-            "summary": art.summary.strip(),
+            "title": _trim_text(art.title, 110),
+            "summary": _trim_text(art.summary, 260),
             "paragraphs": paragraphs,
             "follow": art.follow.strip(),
             "sources": verified_sources,
@@ -511,7 +544,7 @@ def compose_edition(db, town: str, month: str, *, caller=None, force: bool = Fal
         }
         if photo_doc:
             entry["image"] = photo_doc["image"]
-            entry["imageAlt"] = photo_doc["imageAlt"] or art.title.strip()
+            entry["imageAlt"] = photo_doc["imageAlt"] or entry["title"]
             entry["imageCredit"] = (
                 f"Ajuntament de {cfg['name']}"
                 if photo_doc["source"] == "Ajuntament"
@@ -522,10 +555,17 @@ def compose_edition(db, town: str, month: str, *, caller=None, force: bool = Fal
     if not articles:
         raise ValueError("Cap article generat no ha superat la verificació de fonts oficials i privadesa.")
 
-    issue_title = draft.title.strip() if is_public(draft.title) else f"Resum mensual · {month}"
+    issue_title = (
+        _trim_text(draft.title, 70) if is_public(draft.title) else f"Resum mensual · {month}"
+    )
+    existing_number = None
+    if force and target.exists():
+        raw_num = str(json.loads(target.read_text()).get("number", "")).strip()
+        if raw_num:
+            existing_number = raw_num
     edition = {
         "date": _edition_date(month, today),
-        "number": _next_issue_number(town),
+        "number": existing_number or _next_issue_number(town),
         "title": issue_title,
         "pilot": False,
         "pdf": None,

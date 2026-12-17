@@ -71,12 +71,12 @@ const badgeClass = (s: string) =>
         >
           {item.image && (
             <figure class="radar-media" data-official-media>
-              <a href={item.sourceUrl} rel="noopener noreferrer">
+              <a href={item.sourceUrl} rel="noopener noreferrer" tabindex="-1" aria-hidden="true">
                 <img
                   src={item.image}
                   width="640"
                   height="360"
-                  alt={item.imageAlt || item.title}
+                  alt=""
                   loading="lazy"
                   decoding="async"
                   referrerpolicy="no-referrer"

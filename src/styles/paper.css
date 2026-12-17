@@ -301,7 +301,7 @@ main.wrap {
 }
 .official-figure[hidden],
 .radar-media[hidden],
-.listing-thumb[hidden] {
+.listing-media[hidden] {
   display: none;
 }
 .media-credit {
@@ -508,8 +508,14 @@ aside .more {
   flex: 1;
   min-width: 0;
 }
-.listing-thumb {
+.listing-media {
   flex: 0 0 132px;
+  display: flex;
+  flex-direction: column;
+}
+.listing-thumb {
+  display: block;
+  width: 100%;
   aspect-ratio: 16 / 10;
   border-radius: 5px;
   overflow: hidden;
@@ -883,7 +889,7 @@ details summary {
   .radar-grid .radar-item.has-media {
     grid-template-columns: 1fr;
   }
-  .listing-thumb {
+  .listing-media {
     flex-basis: 96px;
   }
   .issuebar {

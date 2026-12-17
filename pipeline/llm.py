@@ -27,6 +27,14 @@ DEFAULT_CHAIN: tuple[tuple[str, str], ...] = (
 PROVIDERS = ("gemini", "openrouter", "cloudflare")
 
 
+class LLMFormatError(ValueError):
+    pass
+
+
+class LLMQuotaExceeded(RuntimeError):
+    pass
+
+
 @dataclass(frozen=True)
 class LLMResult:
     data: BaseModel
@@ -60,7 +68,7 @@ def configured_candidates(env: dict[str, str] | None = None) -> list[tuple[str, 
     forced_provider = values.get("AI_PROVIDER", "").strip().lower()
     forced_model = values.get("AI_MODEL", "").strip()
     if forced_provider and forced_provider not in PROVIDERS:
-        raise ValueError(f"Proveïdor d'IA desconegut: {forced_provider}")
+        raise RuntimeError(f"Proveïdor d'IA desconegut: {forced_provider}")
 
     candidates: list[tuple[str, str]] = []
     if forced_model:
@@ -74,6 +82,11 @@ def configured_candidates(env: dict[str, str] | None = None) -> list[tuple[str, 
             if _provider_ready(prov, values):
                 candidates.append((prov, forced_model))
                 break
+        if not candidates:
+            needed = forced_provider or inferred or "configurat"
+            raise RuntimeError(
+                f"El model sol·licitat {forced_model} requereix credencials del proveïdor {needed}."
+            )
 
     for prov, model in DEFAULT_CHAIN:
         if forced_provider and prov != forced_provider:
@@ -196,6 +209,7 @@ def complete_json[T: BaseModel](
     timeout: float = 90.0,
     env: dict[str, str] | None = None,
     caller=None,
+    before_call=None,
 ) -> LLMResult:
     values = env if env is not None else os.environ
     candidates = configured_candidates(values)
@@ -206,7 +220,11 @@ def complete_json[T: BaseModel](
 
     schema = model_cls.model_json_schema()
     tried: list[str] = []
+    saw_transport = False
+    saw_format = False
     for provider, model in candidates:
+        if before_call is not None and not before_call():
+            raise LLMQuotaExceeded("Quota diària d'IA exhaurida")
         try:
             if caller is not None:
                 payload = caller(provider, model, system, user_content, schema)
@@ -225,8 +243,15 @@ def complete_json[T: BaseModel](
             parsed = extract_json_model(payload, model_cls)
             return LLMResult(data=parsed, provider=provider, model=model, tried=tuple(tried))
         except httpx.HTTPStatusError as exc:
+            saw_transport = True
             tried.append(f"{provider}/{model}: HTTP {exc.response.status_code}")
-        except (httpx.HTTPError, ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
+        except httpx.HTTPError as exc:
+            saw_transport = True
+            tried.append(f"{provider}/{model}: {type(exc).__name__}")
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            saw_format = True
             tried.append(f"{provider}/{model}: {type(exc).__name__}")
 
+    if saw_format and not saw_transport:
+        raise LLMFormatError("Cap model no ha retornat un JSON vàlid: " + "; ".join(tried))
     raise RuntimeError("Tots els models d'IA han fallat: " + "; ".join(tried))

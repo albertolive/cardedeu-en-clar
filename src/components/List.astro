@@ -15,16 +15,19 @@ const Tag = heading;
 {items.map((item) => (
   <a class="listing" href={town.base + 'articles/' + item.key + '/'}>
     {item.image && (
-      <span class="listing-thumb" data-official-media>
-        <img
-          src={item.image}
-          width="160"
-          height="96"
-          alt={item.imageAlt || ''}
-          loading="lazy"
-          decoding="async"
-          referrerpolicy="no-referrer"
-        />
+      <span class="listing-media" data-official-media>
+        <span class="listing-thumb">
+          <img
+            src={item.image}
+            width="160"
+            height="96"
+            alt={item.imageAlt || ''}
+            loading="lazy"
+            decoding="async"
+            referrerpolicy="no-referrer"
+          />
+        </span>
+        {item.imageCredit && <span class="media-credit">Foto: {item.imageCredit}</span>}
       </span>
     )}
     <div class="listing-body">

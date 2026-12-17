@@ -25,12 +25,14 @@ MAX_BYTES = 25 * 1024 * 1024
 MAX_PAGES = 6
 MAX_DOCS = 220
 WINDOW = 42
+MAX_IMAGE_URL = 500
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".avif")
 SKIP_IMAGE_PATH = re.compile(
     r"(?:logo|icon|favicon|sprite|avatar|cookie|placeholder|spacer)", re.IGNORECASE
 )
 COPYRIGHT_MARKER = re.compile(
-    r"(?:©|\bcopyright\b|tots els drets|all rights reserved|\bgetty\b|shutterstock|istock|"
+    r"(?:©|\bcopyright\b|tots els drets|drets\s+d['’]autor|drets\s+reservats|"
+    r"all rights reserved|\bgetty\b|shutterstock|istock|pexels|unsplash|pixabay|freepik|"
     r"adobe\s*stock|\befe\b|\bacn\b|europa\s*press|https?://|\bwww\.)",
     re.IGNORECASE,
 )
@@ -233,6 +235,8 @@ def is_reusable_image(image_url, alt, base):
         resolved = link(base, image_url)
     except ValueError:
         return None
+    if len(resolved) > MAX_IMAGE_URL:
+        return None
     path = urlsplit(resolved).path.lower()
     if not path.endswith(IMAGE_EXTS) or SKIP_IMAGE_PATH.search(path):
         return None
@@ -247,7 +251,8 @@ def is_reusable_image(image_url, alt, base):
 def article_image(raw, base, enclosure=None):
     page = BeautifulSoup(raw, "html.parser")
     main = page.find("main") or page.find("article")
-    alts = {}
+    display_alts = {}
+    meta_by_url = {}
     main_candidates = []
     if main:
         for img in main.select("img[src]"):
@@ -256,10 +261,32 @@ def article_image(raw, base, enclosure=None):
             except ValueError:
                 continue
             alt = clean(img.get("alt") or "")
-            alts.setdefault(resolved, alt)
+            if alt and resolved not in display_alts:
+                display_alts[resolved] = alt
+            evidence = [
+                clean(v)
+                for v in (alt, img.get("title") or "", img.get("aria-label") or "")
+                if clean(v)
+            ]
+            fig = img.find_parent("figure")
+            cap = fig.find("figcaption") if fig else None
+            if cap:
+                cap_text = clean(cap.get_text(" ", strip=True))
+                if cap_text:
+                    evidence.append(cap_text)
+            meta_by_url.setdefault(resolved, []).extend(evidence)
             main_candidates.append(resolved)
     og = page.find("meta", attrs={"property": "og:image"})
     og_url = og.get("content") if og else None
+    og_alt_node = page.find("meta", attrs={"property": "og:image:alt"})
+    og_alt = clean(og_alt_node.get("content") or "") if og_alt_node else ""
+    if og_url and og_alt:
+        try:
+            og_resolved = link(base, og_url)
+            meta_by_url.setdefault(og_resolved, []).append(og_alt)
+            display_alts.setdefault(og_resolved, og_alt)
+        except ValueError:
+            pass
     candidates = [c for c in (enclosure, og_url, *main_candidates) if c]
     seen = set()
     for raw_url in candidates:
@@ -270,10 +297,13 @@ def article_image(raw, base, enclosure=None):
         if resolved in seen:
             continue
         seen.add(resolved)
-        alt = alts.get(resolved, "")
-        valid = is_reusable_image(resolved, alt, base)
-        if valid:
-            return valid, (alt or None)
+        evidence = meta_by_url.get(resolved, [])
+        if not is_reusable_image(resolved, "", base):
+            continue
+        if any(not is_reusable_image(resolved, item, base) for item in evidence):
+            continue
+        alt = display_alts.get(resolved) or None
+        return resolved, alt
     return None, None
 
 

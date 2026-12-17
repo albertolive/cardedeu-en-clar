@@ -7,13 +7,13 @@ import diners from '../art/diners.png';
 import type { Article } from '../lib/catalog';
 
 interface Props {
-  item: Pick<Article, 'art' | 'image' | 'imageAlt' | 'imageCredit'>;
+  item: Pick<Article, 'title' | 'art' | 'image' | 'imageAlt' | 'imageCredit'>;
   large?: boolean;
 }
 
 const sources = { vila, parc, escola, diners } as const;
 const { item, large = false } = Astro.props;
-const { art, image: officialUrl = null, imageAlt = null, imageCredit = null } = item;
+const { title, art, image: officialUrl = null, imageAlt = null, imageCredit = null } = item;
 const src = art ? sources[art] : null;
 const isVila = art === 'vila';
 const image =
@@ -53,7 +53,7 @@ const sizes = large
         src={officialUrl}
         width={large ? 960 : 640}
         height={large ? 540 : 360}
-        alt={imageAlt || ''}
+        alt={imageAlt || title}
         decoding="async"
         loading={large ? 'eager' : 'lazy'}
         fetchpriority={large ? 'high' : undefined}
