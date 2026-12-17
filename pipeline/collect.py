@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 import subprocess
 import time
 from datetime import UTC, datetime, timedelta
@@ -9,7 +11,7 @@ from email.utils import parsedate_to_datetime
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from urllib.parse import urldefrag, urljoin, urlsplit
+from urllib.parse import parse_qs, urldefrag, urlencode, urljoin, urlsplit
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -17,10 +19,11 @@ from bs4 import BeautifulSoup
 from defusedxml.ElementTree import fromstring
 
 from .store import config
+from .taxonomy import norm
 
 MAX_BYTES = 25 * 1024 * 1024
 MAX_PAGES = 6
-MAX_DOCS = 160
+MAX_DOCS = 220
 WINDOW = 42
 
 
@@ -42,6 +45,18 @@ def link(base, href):
     return value
 
 
+def iso_dmy(value):
+    if not value:
+        return None
+    match = re.search(r"(\d{2})/(\d{2})/(\d{4})", value)
+    if not match:
+        return None
+    try:
+        return datetime.strptime(match.group(0), "%d/%m/%Y").date().isoformat()
+    except ValueError:
+        return None
+
+
 class Web:
     def __init__(self):
         self.client = httpx.Client(
@@ -51,7 +66,7 @@ class Web:
     def __call__(self, url):
         original = url
         for _ in range(5):
-            time.sleep(0.35)
+            time.sleep(0.25)
             with self.client.stream("GET", url) as r:
                 if r.is_redirect:
                     url = link(original, r.headers["location"])
@@ -67,7 +82,7 @@ class Web:
 
 
 def article_html(raw, base):
-    page = BeautifulSoup(raw.decode("utf-8"), "html.parser")
+    page = BeautifulSoup(raw, "html.parser")
     main = page.find("main") or page.find("article")
     if not main:
         raise ValueError("No hi ha contingut principal")
@@ -98,9 +113,8 @@ def extract_pdf(raw, ocr=False):
                 "utf-8", errors="replace"
             )
 
-        pages = (
-            run("pdftotext", "-layout", "-enc", "UTF-8", str(path), "-").rstrip("\f").split("\f")
-        )
+        extracted = run("pdftotext", "-layout", "-enc", "UTF-8", str(path), "-")
+        pages = extracted.removesuffix("\f").split("\f")
         if len(pages) > 500:
             raise ValueError("Més de 500 pàgines")
         blocks = []
@@ -147,6 +161,75 @@ def feed(raw, base, tz):
         rows.append((link(base, href), date))
     nxt = root.find("./channel/{http://www.w3.org/2005/Atom}link[@rel='next']")
     return rows, link(base, nxt.attrib["href"]) if nxt is not None else None
+
+
+def parse_etauler_rss(raw, base, tz):
+    root = fromstring(raw)
+    items = root.findall("./channel/item")
+    if not items:
+        raise ValueError("RSS d'e-Tauler buit")
+    rows = []
+    for item in items:
+        href = item.findtext("link")
+        if not href:
+            raise ValueError("Entrada sense URL")
+        url = link(base, href)
+        stamp = item.findtext("pubDate")
+        date = parsedate_to_datetime(stamp).astimezone(tz).date().isoformat() if stamp else None
+        title = clean(item.findtext("title") or "")
+        qs = parse_qs(urlsplit(url).query)
+        edict_id = (qs.get("idEdicte") or [None])[0]
+        rows.append({"url": url, "id": edict_id, "title": title, "published": date})
+    return rows
+
+
+def parse_bopb_search(raw, base, query):
+    soup = BeautifulSoup(raw, "html.parser")
+    needle = norm(query)
+    rows = []
+    seen_urls = set()
+    for card in soup.select(".card-body"):
+        anchor = card.select_one("a[href*='/anunci/']")
+        if not anchor:
+            continue
+        url = link(base, anchor["href"])
+        if url in seen_urls:
+            continue
+        seen_urls.add(url)
+        issuer = clean(anchor.get_text(" ", strip=True))
+        desc = card.find("p")
+        title = clean(desc.get_text(" ", strip=True)) if desc else issuer
+        if needle and needle not in norm(issuer + " " + title):
+            continue
+        meta_text = " ".join(clean(li.get_text(" ", strip=True)) for li in card.select("li"))
+        reg_match = re.search(r"Registre\s*:\s*([A-Z0-9]+)", meta_text)
+        pub_date = iso_dmy(meta_text)
+        rows.append(
+            {
+                "url": url,
+                "issuer": issuer,
+                "title": title,
+                "published": pub_date,
+                "register": reg_match.group(1) if reg_match else None,
+            }
+        )
+    nxt = soup.select_one("a[rel='next'][href]")
+    return rows, link(base, nxt["href"]) if nxt else None
+
+
+def save_meta(db, town, url, source, kind, category=None, expires=None):
+    db.execute(
+        """INSERT INTO metadata(town,url,source,kind,category,expires) VALUES(?,?,?,?,?,?)
+        ON CONFLICT(town,url) DO UPDATE SET source=excluded.source,kind=excluded.kind,
+        category=coalesce(excluded.category,metadata.category),
+        expires=coalesce(excluded.expires,metadata.expires)""",
+        town,
+        url,
+        source,
+        kind,
+        category,
+        expires,
+    )
 
 
 def record(db, town, url, title, body, published, seen, parent=None, extra=""):
@@ -206,6 +289,7 @@ def collect(db, town, fetch, *, settings=None, now=None, ocr=False):
             subprocess.SubprocessError,
             httpx.HTTPError,
             SyntaxError,
+            json.JSONDecodeError,
         ) as exc:
             err = type(exc).__name__ + ": " + str(exc)[:240]
             result["errors"][url] = err
@@ -221,9 +305,21 @@ def collect(db, town, fetch, *, settings=None, now=None, ocr=False):
             err,
         )
 
-    def visit(url, published):
+    def cutoff_for(url):
+        prior = db.execute("SELECT last_ok FROM checks WHERE town=? AND url=?", town, url)
+        cutoff = today - timedelta(days=WINDOW)
+        if prior and prior[0]["last_ok"]:
+            cutoff = min(
+                cutoff,
+                datetime.fromisoformat(prior[0]["last_ok"]).astimezone(tz).date()
+                - timedelta(days=1),
+            )
+        return cutoff
+
+    def visit(url, published, source="Ajuntament", kind="noticia"):
         def read():
             title, body, docs = article_html(fetch(url), url)
+            save_meta(db, town, url, source, kind)
             result["changes"] += record(
                 db, town, url, title, body, published, stamp, extra="\n".join(sorted(docs))
             )
@@ -231,6 +327,7 @@ def collect(db, town, fetch, *, settings=None, now=None, ocr=False):
 
                 def read_pdf(pdf=pdf, label=label):
                     text = extract_pdf(fetch(pdf), ocr)
+                    save_meta(db, town, pdf, source, "pdf")
                     result["changes"] += record(
                         db, town, pdf, label, text, published, stamp, parent=url
                     )
@@ -239,15 +336,8 @@ def collect(db, town, fetch, *, settings=None, now=None, ocr=False):
 
         check(url, read)
 
-    def scan(start):
-        prior = db.execute("SELECT last_ok FROM checks WHERE town=? AND url=?", town, start)
-        cutoff = today - timedelta(days=WINDOW)
-        if prior and prior[0]["last_ok"]:
-            cutoff = min(
-                cutoff,
-                datetime.fromisoformat(prior[0]["last_ok"]).astimezone(tz).date()
-                - timedelta(days=1),
-            )
+    def scan(start, source):
+        cutoff_iso = cutoff_for(start).isoformat()
         cursor = start
         pages = set()
         for _ in range(MAX_PAGES):
@@ -256,19 +346,131 @@ def collect(db, town, fetch, *, settings=None, now=None, ocr=False):
             pages.add(cursor)
             rows, nxt = feed(fetch(cursor), cursor, tz)
             for url, date in rows:
-                if not date or date >= cutoff.isoformat():
-                    visit(url, date)
-            if not nxt or all(date and date < cutoff.isoformat() for _, date in rows):
+                if not date or date >= cutoff_iso:
+                    visit(url, date, source=source, kind="noticia")
+            if not nxt or all(date and date < cutoff_iso for _, date in rows):
+                return
+            cursor = nxt
+        raise ValueError("Paginació incompleta; revisa els dies anteriors")
+
+    def scan_etauler(src, start):
+        cutoff_iso = cutoff_for(start).isoformat()
+        ens = str(src["ens"])
+        if not re.fullmatch(r"\d+", ens):
+            raise ValueError("Identificador d'ens invàlid")
+        source = src.get("source", "e-Tauler")
+        rows = parse_etauler_rss(fetch(start), start, tz)
+        for item in rows:
+            if item["published"] and item["published"] < cutoff_iso:
+                continue
+            edict_id = item["id"]
+            if not edict_id or not re.fullmatch(r"[A-Za-z0-9_-]+", edict_id):
+                continue
+            api_url = link(
+                start, f"https://tauler.seu-e.cat/api/edictes/{edict_id}?ens={ens}&locale=ca"
+            )
+
+            def read_edict(item=item, api_url=api_url):
+                detail = json.loads(fetch(api_url).decode("utf-8"))
+                if not isinstance(detail, dict):
+                    raise TypeError("Resposta d'e-Tauler invàlida")
+                title = clean(detail.get("titol") or item["title"])
+                desc = clean(detail.get("descripcio") or "")
+                pub = iso_dmy(detail.get("data_publicacio")) or item["published"]
+                expires = iso_dmy(detail.get("data_retirada"))
+                cats = [
+                    clean(c.get("categoria", ""))
+                    for c in (detail.get("classificacions") or [])
+                    if isinstance(c, dict) and c.get("concepte") == "Matèria" and c.get("categoria")
+                ]
+                category = cats[0] if cats else None
+                body = "\n".join(
+                    p
+                    for p in (
+                        title,
+                        desc,
+                        f"Matèria: {category}" if category else "",
+                        f"Publicació: {pub}" if pub else "",
+                        f"Exposició fins al: {expires}" if expires else "",
+                    )
+                    if p
+                )
+                save_meta(
+                    db, town, item["url"], source, "edicte", category=category, expires=expires
+                )
+                result["changes"] += record(
+                    db,
+                    town,
+                    item["url"],
+                    title,
+                    body,
+                    pub,
+                    stamp,
+                    extra=f"{expires or ''}|{category or ''}",
+                )
+
+            check(item["url"], read_edict)
+
+    def scan_bopb(src, start):
+        cutoff = cutoff_for(start)
+        source = src.get("source", "BOPB")
+        query = src.get("query") or cfg["name"]
+        params = urlencode(
+            {
+                "bopb_cerca[dataInici]": cutoff.strftime("%d-%m-%Y"),
+                "bopb_cerca[dataFinal]": today.strftime("%d-%m-%Y"),
+                "bopb_cerca[paraulaClau]": query,
+            }
+        )
+        cursor = link(start, f"{start}?{params}")
+        pages = set()
+        seen_urls = set()
+        for _ in range(MAX_PAGES):
+            if cursor in pages:
+                raise ValueError("Paginació circular")
+            pages.add(cursor)
+            rows, nxt = parse_bopb_search(fetch(cursor), cursor, query)
+            for item in rows:
+                if item["url"] in seen_urls:
+                    continue
+                seen_urls.add(item["url"])
+                body = "\n".join(
+                    p
+                    for p in (
+                        item["issuer"],
+                        item["title"],
+                        f"Registre BOPB: {item['register']}" if item["register"] else "",
+                        f"Data de publicació: {item['published']}" if item["published"] else "",
+                    )
+                    if p
+                )
+                save_meta(db, town, item["url"], source, "anunci")
+                result["changes"] += record(
+                    db,
+                    town,
+                    item["url"],
+                    item["title"],
+                    body,
+                    item["published"],
+                    stamp,
+                    extra=item["register"] or "",
+                )
+            if not nxt:
                 return
             cursor = nxt
         raise ValueError("Paginació incompleta; revisa els dies anteriors")
 
     for src in cfg["feeds"]:
         url = link(src["url"], src["url"])
+        source = src.get("source", "Ajuntament")
         if src["kind"] == "rss":
-            check(url, lambda url=url: scan(url))
+            check(url, lambda url=url, source=source: scan(url, source))
         elif src["kind"] == "page":
-            visit(url, None)
+            visit(url, None, source=source, kind="pagina")
+        elif src["kind"] == "etauler":
+            check(url, lambda src=src, url=url: scan_etauler(src, url))
+        elif src["kind"] == "bopb":
+            check(url, lambda src=src, url=url: scan_bopb(src, url))
         else:
             raise ValueError("Font desconeguda")
     return result

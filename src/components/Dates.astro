@@ -1,54 +1,79 @@
 ---
 import { nice, shortMonth, type Town } from '../lib/catalog';
 import Icon from './Icon.astro';
+
 interface Props {
   town: Town;
   compact?: boolean;
 }
+
 const { town, compact = false } = Astro.props;
 ---
 
 <div data-deadlines data-zone={town.timezone} data-compact={String(compact)}>
   {!compact && (
-    <div class="filters">
-      <button class="on" data-status="future">
+    <div class="filters" role="group" aria-label="Filtra els terminis per estat">
+      <button type="button" class="on" data-status="future" aria-pressed="true">
         En curs i propers
       </button>
-      <button data-status="past">Finalitzats</button>
+      <button type="button" data-status="past" aria-pressed="false">
+        Finalitzats
+      </button>
     </div>
   )}
-  {town.dates.map((d) => (
-    <div class="date-row" data-end={d.end} data-start={d.start}>
-      <time datetime={d.end}>
-        <b>{d.end.slice(-2)}</b>
-        {shortMonth(d.end)}
-      </time>
-      <div>
-        {!compact && (
-          <small>
-            {d.start && d.start !== d.end
-              ? 'Del ' + nice(d.start) + ' al ' + nice(d.end)
-              : d.start
-                ? nice(d.end)
-                : 'Fins al ' + nice(d.end)}
-          </small>
-        )}
-        <a class="dtitle" href={town.base + 'articles/' + d.article + '/'}>
-          {d.title}
-        </a>
-        {!compact && (
-          <>
-            <p>{d.detail}</p>
-            <a class="more" href={d.url}>
-              Consulta el tràmit o avís <Icon name="ext" size={14} />
-            </a>
-          </>
-        )}
+  {town.allDates.map((d) => {
+    const isInternal = Boolean(d.article);
+    const primaryHref = isInternal ? town.base + 'articles/' + d.article + '/' : d.url;
+    return (
+      <div class="date-row" data-end={d.end} data-start={d.start || ''}>
+        <time datetime={d.end}>
+          <b>{d.end.slice(-2)}</b>
+          {shortMonth(d.end)}
+        </time>
+        <div>
+          {!compact && (
+            <div class="radar-meta">
+              <span class:list={['badge', d.origin === 'e-Tauler' ? 'etauler' : 'ajuntament']}>
+                {d.origin === 'e-Tauler' ? 'e-Tauler oficial' : 'Explicat al butlletí'}
+              </span>
+              <small>
+                {d.start && d.start !== d.end
+                  ? 'Del ' + nice(d.start) + ' al ' + nice(d.end)
+                  : d.start
+                    ? nice(d.end)
+                    : 'Fins al ' + nice(d.end)}
+              </small>
+            </div>
+          )}
+          <a
+            class="dtitle"
+            href={primaryHref}
+            rel={isInternal ? undefined : 'noopener noreferrer'}
+          >
+            {d.title}
+          </a>
+          {!compact && (
+            <>
+              <p>{d.detail}</p>
+              <div class="actions">
+                {isInternal && (
+                  <a class="more" href={primaryHref}>
+                    Llegeix l’explicació <Icon name="arrow" size={14} />
+                  </a>
+                )}
+                <a class="more" href={d.url} rel="noopener noreferrer">
+                  {isInternal ? 'Tràmit o avís oficial' : 'Consulta l’edicte oficial'}{' '}
+                  <Icon name="ext" size={14} />
+                </a>
+              </div>
+            </>
+          )}
+        </div>
+        {compact && <Icon name={isInternal ? 'arrow' : 'ext'} size={15} />}
       </div>
-      {compact && <Icon name="ext" size={15} />}
-    </div>
-  ))}
-  <p class="empty" hidden>
+    );
+  })}
+  <p class="empty" aria-live="polite" hidden>
     No hi ha dates en aquesta selecció. Consulta també les{' '}
     <a href={town.base + 'fonts/'}>fonts oficials</a>.
   </p>
@@ -57,31 +82,39 @@ const { town, compact = false } = Astro.props;
   for (const wrap of document.querySelectorAll<HTMLElement>('[data-deadlines]')) {
     const compact = wrap.dataset.compact === 'true';
     const rows = Array.from(wrap.querySelectorAll<HTMLElement>('.date-row'));
-    const buttons = wrap.querySelectorAll<HTMLButtonElement>('button');
-    let past = false;
+    const buttons = wrap.querySelectorAll<HTMLButtonElement>('button[data-status]');
+    const emptyEl = wrap.querySelector<HTMLElement>('.empty');
+    const params = new URLSearchParams(location.search);
+    let past = !compact && params.get('estat') === 'finalitzats';
+
     function update() {
       const today = new Intl.DateTimeFormat('sv-SE', { timeZone: wrap.dataset.zone }).format();
       let count = 0;
       for (const row of rows) {
-        const expired = row.dataset.end! < today;
+        const expired = (row.dataset.end ?? '') < today;
         const show = expired === past && (!compact || count < 4);
         row.hidden = !show;
         if (show) count++;
       }
-      wrap.querySelector<HTMLElement>('.empty')!.hidden = !!count;
+      if (emptyEl) emptyEl.hidden = count > 0;
       buttons.forEach((b) => {
         const on = (b.dataset.status === 'past') === past;
         b.classList.toggle('on', on);
         b.setAttribute('aria-pressed', String(on));
       });
     }
-    buttons.forEach(
-      (b) =>
-        (b.onclick = () => {
-          past = b.dataset.status === 'past';
-          update();
-        }),
-    );
+
+    buttons.forEach((b) => {
+      b.onclick = () => {
+        past = b.dataset.status === 'past';
+        const next = new URL(location.href);
+        if (past) next.searchParams.set('estat', 'finalitzats');
+        else next.searchParams.delete('estat');
+        history.replaceState(null, '', next);
+        update();
+      };
+    });
+
     update();
     document.addEventListener('visibilitychange', update);
     setInterval(update, 60000);

@@ -1,0 +1,194 @@
+---
+import { idFor, nice, niceStamp, type Novetat, type Town } from '../lib/catalog';
+import Icon from './Icon.astro';
+
+interface Props {
+  town: Town;
+  items?: Novetat[];
+  compact?: boolean;
+  filterable?: boolean;
+  hideTopicLink?: boolean;
+}
+
+const {
+  town,
+  items = town.radar.items,
+  compact = false,
+  filterable = false,
+  hideTopicLink = false,
+} = Astro.props;
+const shown = compact ? items.slice(0, 6) : items;
+const sources = [...new Set(shown.map((i) => i.source))];
+const sections = [...new Set(shown.map((i) => i.section))].sort((a, b) =>
+  a.localeCompare(b, 'ca'),
+);
+const badgeClass = (s: string) =>
+  s === 'e-Tauler' ? 'etauler' : s === 'BOPB' ? 'bopb' : s === 'DOGC' ? 'dogc' : 'ajuntament';
+---
+
+{shown.length > 0 && (
+  <div data-radar={filterable ? 'true' : undefined}>
+    {town.radar.updated && !compact && (
+      <p class="stamp">
+        Darrera actualització de les novetats: {niceStamp(town.radar.updated, town.timezone)}
+      </p>
+    )}
+    {filterable && sources.length > 1 && (
+      <div class="filters" role="group" aria-label="Filtra per font oficial">
+        <button type="button" class="on" data-source="" aria-pressed="true">
+          Totes les fonts ({shown.length})
+        </button>
+        {sources.map((src) => (
+          <button type="button" data-source={src} aria-pressed="false">
+            {src}
+          </button>
+        ))}
+      </div>
+    )}
+    {filterable && sections.length > 1 && (
+      <div class="filters" role="group" aria-label="Filtra per secció">
+        <button type="button" class="on" data-section="" aria-pressed="true">
+          Totes les seccions
+        </button>
+        {sections.map((sec) => (
+          <button type="button" data-section={sec} aria-pressed="false">
+            {sec}
+          </button>
+        ))}
+      </div>
+    )}
+    {filterable && (
+      <p class="count-note" data-count aria-live="polite">
+        {shown.length} documents oficials recents
+      </p>
+    )}
+    <div class:list={[{ 'radar-grid': compact }]}>
+      {shown.map((item) => (
+        <article
+          class="radar-item"
+          data-source={item.source}
+          data-section={item.section}
+        >
+          <div class="radar-meta">
+            <span class:list={['badge', badgeClass(item.source)]}>{item.source}</span>
+            <small>{item.section}</small>
+            <span>·</span>
+            <time datetime={item.published}>{nice(item.published)}</time>
+            {item.expires && (
+              <>
+                <span>·</span>
+                <span>Fins al {nice(item.expires)}</span>
+              </>
+            )}
+          </div>
+          <a class="radar-title" href={item.sourceUrl} rel="noopener noreferrer">
+            <span>{item.title}</span>
+            <Icon name="ext" size={15} />
+          </a>
+          {item.note && <p class="radar-note">{item.note}</p>}
+          {item.topic && !hideTopicLink && (
+            <div class="radar-links">
+              <a href={town.base + 'temes/' + idFor(item.topic) + '/'}>
+                Dossier · {item.topic}
+              </a>
+            </div>
+          )}
+        </article>
+      ))}
+    </div>
+    {filterable && (
+      <p class="empty" data-empty hidden>
+        <span>Cap document oficial coincideix amb aquesta selecció.</span>
+        <button type="button" class="reset-filter" data-reset>
+          Mostra tots els documents
+        </button>
+      </p>
+    )}
+  </div>
+)}
+{filterable && (
+  <script>
+    for (const root of document.querySelectorAll<HTMLElement>('[data-radar="true"]')) {
+      const rows = Array.from(root.querySelectorAll<HTMLElement>('.radar-item'));
+      const srcBtns = root.querySelectorAll<HTMLButtonElement>('button[data-source]');
+      const secBtns = root.querySelectorAll<HTMLButtonElement>('button[data-section]');
+      const countEl = root.querySelector<HTMLElement>('[data-count]');
+      const emptyEl = root.querySelector<HTMLElement>('[data-empty]');
+      const resetBtn = root.querySelector<HTMLButtonElement>('[data-reset]');
+      const validSources = new Set(rows.map((r) => r.dataset.source || '').filter(Boolean));
+      const validSections = new Set(rows.map((r) => r.dataset.section || '').filter(Boolean));
+      const params = new URLSearchParams(location.search);
+      const rawSource = params.get('font') || '';
+      const rawSection = params.get('seccio') || '';
+      let activeSource = validSources.has(rawSource) ? rawSource : '';
+      let activeSection = validSections.has(rawSection) ? rawSection : '';
+      const syncUrl = () => {
+        const next = new URL(location.href);
+        if (activeSource) next.searchParams.set('font', activeSource);
+        else next.searchParams.delete('font');
+        if (activeSection) next.searchParams.set('seccio', activeSection);
+        else next.searchParams.delete('seccio');
+        history.replaceState(null, '', next);
+      };
+
+      if ((rawSource && !activeSource) || (rawSection && !activeSection)) syncUrl();
+
+      const syncButtons = (
+        buttons: NodeListOf<HTMLButtonElement>,
+        key: 'source' | 'section',
+        active: string,
+      ) => {
+        buttons.forEach((b) => {
+          const on = b.dataset[key] === active;
+          b.classList.toggle('on', on);
+          b.setAttribute('aria-pressed', String(on));
+        });
+      };
+
+      const apply = () => {
+        let visible = 0;
+        for (const row of rows) {
+          const show =
+            (!activeSource || row.dataset.source === activeSource) &&
+            (!activeSection || row.dataset.section === activeSection);
+          row.hidden = !show;
+          if (show) visible++;
+        }
+        syncButtons(srcBtns, 'source', activeSource);
+        syncButtons(secBtns, 'section', activeSection);
+        if (countEl) {
+          countEl.textContent =
+            visible === 1 ? '1 document oficial' : `${visible} documents oficials`;
+        }
+        if (emptyEl) emptyEl.hidden = visible > 0;
+      };
+
+      const bindGroup = (
+        buttons: NodeListOf<HTMLButtonElement>,
+        key: 'source' | 'section',
+        setActive: (v: string) => void,
+      ) => {
+        buttons.forEach((b) => {
+          b.onclick = () => {
+            setActive(b.dataset[key] || '');
+            syncUrl();
+            apply();
+          };
+        });
+      };
+
+      if (resetBtn) {
+        resetBtn.onclick = () => {
+          activeSource = '';
+          activeSection = '';
+          syncUrl();
+          apply();
+        };
+      }
+
+      bindGroup(srcBtns, 'source', (v) => (activeSource = v));
+      bindGroup(secBtns, 'section', (v) => (activeSection = v));
+      apply();
+    }
+  </script>
+)}

@@ -1,0 +1,276 @@
+---
+import fs from 'node:fs';
+import { homeFor, towns, type Town } from '../lib/catalog';
+import Icon from '../components/Icon.astro';
+import '../styles/fonts.css';
+import '../styles/paper.css';
+
+interface Props {
+  town?: Town;
+  path?: string;
+  title: string;
+  description: string;
+  canonicalPath?: string;
+  ogType?: 'website' | 'article';
+  noindex?: boolean;
+  publishedTime?: string;
+  jsonLd?: Record<string, unknown> | Record<string, unknown>[];
+}
+
+const {
+  town,
+  path = '',
+  title,
+  description,
+  canonicalPath,
+  ogType = 'website',
+  noindex = false,
+  publishedTime,
+  jsonLd,
+} = Astro.props;
+
+const base = town?.base || '/';
+const home = town ? homeFor(town) : '/';
+const brand = town ? town.name + ' en clar' : 'En clar';
+const nav = {
+  '': 'Portada',
+  actualitat: 'Actualitat',
+  terminis: 'Terminis',
+  temes: 'Temes',
+  edicions: 'Hemeroteca',
+};
+const canonical =
+  Astro.site && canonicalPath !== undefined
+    ? new URL(canonicalPath, Astro.site).toString()
+    : null;
+const ogRel = town ? `/og-${town.id}.jpg` : null;
+const ogImage =
+  ogRel && fs.existsSync('public' + ogRel)
+    ? Astro.site
+      ? new URL(ogRel, Astro.site).toString()
+      : ogRel
+    : null;
+const ldArray = jsonLd ? (Array.isArray(jsonLd) ? jsonLd : [jsonLd]) : [];
+---
+
+<!doctype html>
+<html lang="ca">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#fcfaf3" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    {noindex && <meta name="robots" content="noindex, follow" />}
+    <link rel="icon" href="/sun.svg" type="image/svg+xml" />
+    {canonical && <link rel="canonical" href={canonical} />}
+    <meta property="og:locale" content="ca_ES" />
+    <meta property="og:type" content={ogType} />
+    <meta property="og:site_name" content={brand} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    {canonical && <meta property="og:url" content={canonical} />}
+    {ogImage && (
+      <>
+        <meta property="og:image" content={ogImage} />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta
+          property="og:image:alt"
+          content={`Vista il·lustrada de ${town?.name || 'municipis'} · ${brand}`}
+        />
+      </>
+    )}
+    {publishedTime && <meta property="article:published_time" content={publishedTime} />}
+    <meta name="twitter:card" content={ogImage ? 'summary_large_image' : 'summary'} />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    {ogImage && <meta name="twitter:image" content={ogImage} />}
+    {Astro.site && town && (
+      <link rel="alternate" type="application/rss+xml" title={brand} href={base + 'rss.xml'} />
+    )}
+    {ldArray.map((node) => (
+      <script
+        is:inline
+        type="application/ld+json"
+        set:html={JSON.stringify(node).replaceAll('<', '\\u003c')}
+      />
+    ))}
+  </head>
+  <body>
+    <a href="#contingut" class="skip">Ves al contingut</a>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href={home}>
+          <img src="/sun.svg" alt="" width="42" height="36" />
+          {town ? (
+            <>
+              {town.name} <i>en clar</i>
+            </>
+          ) : (
+            <i>En clar</i>
+          )}
+        </a>
+        {town ? (
+          <>
+            <nav aria-label="Navegació principal">
+              {Object.entries(nav).map(([k, label]) => {
+                const active = k ? path === k || path.startsWith(k + '/') : path === '';
+                return (
+                  <a
+                    href={k ? base + k + '/' : home}
+                    aria-current={active ? (path === k ? 'page' : 'true') : undefined}
+                    class:list={{ active }}
+                  >
+                    {label}
+                  </a>
+                );
+              })}
+            </nav>
+            <div class="tools">
+              <button type="button" id="find" aria-label="Cerca articles i documents oficials">
+                <Icon name="search" size={22} />
+              </button>
+              <a class="btn" href={base + 'butlleti/'}>
+                <Icon name="mail" size={17} />
+                Butlletí
+              </a>
+            </div>
+          </>
+        ) : (
+          <nav aria-label="Municipis">
+            {towns.map((t) => (
+              <a href={homeFor(t)}>{t.name}</a>
+            ))}
+          </nav>
+        )}
+      </div>
+    </header>
+    <main id="contingut" class="wrap">
+      <slot />
+    </main>
+    <footer>
+      <div class="wrap">
+        <strong>{brand}</strong>
+        <span>
+          {town
+            ? `Butlletí veïnal independent · ${town.region}`
+            : 'Butlletins veïnals independents'}
+        </span>
+        {town && (
+          <>
+            <a href={base + 'actualitat/'}>Actualitat</a>
+            <a href={base + 'terminis/'}>Terminis</a>
+            <a href={base + 'fonts/'}>Fonts i mètode</a>
+            {Astro.site && <a href={base + 'rss.xml'}>RSS</a>}
+          </>
+        )}
+        {towns.length > 1 && towns.map((t) => <a href={homeFor(t)}>{t.name}</a>)}
+      </div>
+    </footer>
+    {town && (
+      <dialog id="search" aria-label="Cercador">
+        <form method="dialog">
+          <Icon name="search" />
+          <input
+            type="search"
+            aria-label="Cerca"
+            placeholder="Cerca articles, temes, e-Tauler o BOPB…"
+            autocomplete="off"
+          />
+          <button type="submit" aria-label="Tanca">
+            <Icon name="close" />
+          </button>
+        </form>
+        <div id="hits" data-src={base + 'cerca.json'} aria-live="polite"></div>
+      </dialog>
+    )}
+    <script>
+      const printButton = document.querySelector<HTMLButtonElement>('#print');
+      if (printButton) printButton.onclick = () => window.print();
+
+      const dialog = document.querySelector<HTMLDialogElement>('#search');
+      const input = dialog?.querySelector<HTMLInputElement>('input');
+      const hits = document.querySelector<HTMLElement>('#hits');
+      const findBtn = document.querySelector<HTMLButtonElement>('#find');
+      const normalize = (s: string) =>
+        s
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9]+/g, ' ');
+
+      interface Hit {
+        url: string;
+        title: string;
+        meta?: string;
+        external?: boolean;
+        text: string;
+      }
+
+      if (dialog && input && hits && findBtn) {
+        let rows: Hit[] = [];
+
+        const results = () => {
+          const q = normalize(input.value).trim().split(/\s+/).filter(Boolean);
+          const matches = (
+            q.length ? rows.filter((r) => q.every((word) => r.text.includes(word))) : rows
+          ).slice(0, 40);
+          hits.replaceChildren();
+          if (!matches.length) {
+            hits.textContent = 'Cap resultat. Prova amb una altra paraula.';
+            return;
+          }
+          for (const r of matches) {
+            const link = document.createElement('a');
+            link.href = r.url;
+            if (r.external) link.rel = 'noopener noreferrer';
+            if (r.meta) {
+              const small = document.createElement('small');
+              small.textContent = r.meta;
+              link.append(small);
+            }
+            link.append(document.createTextNode(r.external ? `${r.title} ↗` : r.title));
+            hits.append(link);
+          }
+        };
+
+        const openSearch = async () => {
+          if (!dialog.open) dialog.showModal();
+          input.focus();
+          try {
+            if (!rows.length && hits.dataset.src) {
+              hits.textContent = 'Carregant…';
+              rows = await (await fetch(hits.dataset.src)).json();
+              rows.forEach((r) => (r.text = normalize(r.text)));
+            }
+            results();
+          } catch {
+            hits.textContent = 'No s’ha pogut obrir l’índex. Torna-ho a provar.';
+          }
+        };
+
+        input.oninput = results;
+        findBtn.onclick = openSearch;
+        dialog.addEventListener('click', (event) => {
+          if (event.target === dialog) dialog.close();
+        });
+        document.addEventListener('keydown', (event) => {
+          const target = event.target as HTMLElement | null;
+          const typing =
+            target &&
+            (target.tagName === 'INPUT' ||
+              target.tagName === 'TEXTAREA' ||
+              target.isContentEditable);
+          if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+            event.preventDefault();
+            openSearch();
+          } else if (!typing && event.key === '/') {
+            event.preventDefault();
+            openSearch();
+          }
+        });
+      }
+    </script>
+  </body>
+</html>

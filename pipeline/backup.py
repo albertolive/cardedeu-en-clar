@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 
 from .store import VAR, Local, connect, migrate
 
-TABLES = ("versions", "summaries", "checks", "quota", "rejected_notes")
+TABLES = ("versions", "summaries", "checks", "quota", "rejected_notes", "metadata")
 
 
 def snapshot(source, target):

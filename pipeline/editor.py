@@ -1,5 +1,7 @@
 """Generate private review queues, optional AI notes and the approved email HTML."""
 
+from __future__ import annotations
+
 import json
 import os
 import re
@@ -10,19 +12,56 @@ from urllib.parse import urldefrag, urlsplit
 from zoneinfo import ZoneInfo
 
 import httpx
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from .store import VAR, config, town_dir
+from .taxonomy import SECTIONS, classify, clean_title
 
 MODEL = "@cf/qwen/qwen3-30b-a3b-fp8"
 DAILY_MAX = 8
 
 
 class Note(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     title: str = Field(min_length=2, max_length=150)
     summary: str = Field(min_length=5, max_length=1100)
     evidence: str = Field(min_length=10, max_length=500)
     verify: str = Field(min_length=2, max_length=500)
+    section: str | None = None
+    topic: str | None = None
+
+
+def parse_note(raw: str | None) -> Note | None:
+    return Note.model_validate_json(raw) if raw else None
+
+
+def resolve_section(routed: dict[str, str | bool | None], note: Note | None) -> str:
+    if note and note.section in SECTIONS:
+        return note.section
+    return str(routed["section"])
+
+
+def parse_ai_payload(payload):
+    result = payload.get("result", payload) if isinstance(payload, dict) else payload
+    raw = None
+    if isinstance(result, dict):
+        choices = result.get("choices")
+        if isinstance(choices, list) and choices:
+            msg = choices[0].get("message") or {}
+            raw = msg.get("content")
+        elif "response" in result:
+            raw = result["response"]
+        else:
+            raw = result
+    else:
+        raw = result
+    if isinstance(raw, str):
+        cleaned = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL).strip()
+        if cleaned.startswith("```"):
+            cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.DOTALL).strip()
+        return Note.model_validate_json(cleaned)
+    return Note.model_validate(raw)
 
 
 def infer(row):
@@ -48,8 +87,7 @@ def infer(row):
         },
     )
     response.raise_for_status()
-    raw = response.json()["result"]["response"]
-    return Note.model_validate_json(raw) if isinstance(raw, str) else Note.model_validate(raw)
+    return parse_ai_payload(response.json())
 
 
 def reserve(db, day):
@@ -84,6 +122,8 @@ def enrich(db, town, provider=infer):
             note = provider(row)
             if note.evidence not in row["excerpt"]:
                 raise ValueError("Cita inexacta")
+            if note.section and note.section not in SECTIONS:
+                note.section = None
         except ValueError:
             db.execute(
                 "INSERT OR IGNORE INTO rejected_notes VALUES(?,?,?)",
@@ -109,12 +149,16 @@ def enrich(db, town, provider=infer):
 
 def history(town):
     known = {}
+    topics = set()
     for file in sorted((town_dir(town) / "edicions").glob("*.json")):
         issue = json.loads(file.read_text())
+        issue_urls = {}
         for article in issue["articles"]:
+            topics.add(article["topic"])
             for src in article["sources"]:
-                known[urldefrag(src["url"]).url] = (issue["date"], article["topic"])
-    return known
+                issue_urls.setdefault(urldefrag(src["url"]).url, (issue["date"], article["topic"]))
+        known.update(issue_urls)
+    return known, tuple(sorted(topics))
 
 
 def report(db, town, month, candidates=None):
@@ -123,14 +167,18 @@ def report(db, town, month, candidates=None):
     first = datetime.strptime(month, "%Y-%m").replace(tzinfo=tz)
     after = first.replace(year=first.year + first.month // 12, month=first.month % 12 + 1)
     rows = db.execute(
-        """SELECT v.*,s.summary,r.reason FROM versions v LEFT JOIN rejected_notes r ON r.town=v.town AND r.digest=v.digest LEFT JOIN summaries s
-    ON s.town=v.town AND s.digest=v.digest WHERE v.town=? AND v.seen>=? AND v.seen<?
+        """SELECT v.*,s.summary,r.reason,m.source,m.kind,m.category,m.expires
+    FROM versions v
+    LEFT JOIN rejected_notes r ON r.town=v.town AND r.digest=v.digest
+    LEFT JOIN summaries s ON s.town=v.town AND s.digest=v.digest
+    LEFT JOIN metadata m ON m.town=v.town AND m.url=v.url
+    WHERE v.town=? AND v.seen>=? AND v.seen<?
     ORDER BY v.seen DESC,v.revision DESC,v.url""",
         town,
         first.astimezone(UTC).isoformat(),
         after.astimezone(UTC).isoformat(),
     )
-    known = history(town)
+    known, existing_topics = history(town)
     out = [
         f"# {cfg['name']} en clar · {month} · Revisió privada",
         "Canvis detectats durant el mes per data de lectura. La primera càrrega inclou antecedents. Verifica cada termini, import i votació amb els originals abans d’editar.",
@@ -145,29 +193,56 @@ def report(db, town, month, candidates=None):
             continue
         hashes.add(r["digest"])
         last = known.get(r["url"]) or known.get(r["parent"])
-        tag = "Seguiment de " + last[1] + " (" + last[0] + ")" if last else "Per classificar"
+        cleaned = clean_title(r["title"])
+        routed = classify(
+            cleaned,
+            r["excerpt"],
+            category=r["category"],
+            existing_topics=existing_topics,
+        )
+        tag = "Seguiment de " + last[1] + " (" + last[0] + ")" if last else routed["section"]
         if last and r["revision"] == 1 and r["published"] and r["published"] <= last[0]:
             tag = "Antecedent ja citat · " + last[1]
-        note = Note.model_validate_json(r["summary"]) if r["summary"] else None
+        note = parse_note(r["summary"])
+        section = resolve_section(routed, note)
+        topic = (last[1] if last else None) or routed["topic"] or "Per classificar"
         # Hand off source-backed candidates only. A draft can never be built as an edition.
-        if note and candidates is not None and not tag.startswith("Antecedent"):
+        if (
+            candidates is not None
+            and not tag.startswith("Antecedent")
+            and routed["public"]
+            and (note or r["kind"] in ("noticia", "edicte", "anunci"))
+        ):
             candidates.append(
                 {
                     "slug": "doc-" + r["digest"][:12],
-                    "section": "Per revisar",
-                    "topic": last[1] if last else "Per classificar",
-                    "title": note.title,
-                    "summary": note.summary,
+                    "section": section,
+                    "topic": topic,
+                    "title": note.title if note else cleaned,
+                    "summary": note.summary if note else "",
                     "paragraphs": [],
-                    "follow": note.verify,
-                    "sources": [{"label": r["title"], "url": r["url"]}],
+                    "follow": note.verify
+                    if note
+                    else "Verifica el document oficial abans de publicar.",
+                    "sources": [{"label": cleaned, "url": r["url"]}],
                     "art": None,
+                    "published": r["published"],
+                    "expires": r["expires"],
+                    "sourceKind": r["source"] or "Ajuntament",
                 }
             )
+        meta_bits = [
+            tag,
+            r["source"] or "Ajuntament",
+            f"Versió {r['revision']}",
+            f"Publicació {r['published'] or 'per confirmar'}",
+        ]
+        if r["expires"]:
+            meta_bits.append(f"Termini fins al {r['expires']}")
         out.extend(
             [
-                f"## {note.title if note else r['title']}",
-                f"{tag} · Versió {r['revision']} · Publicació {r['published'] or 'per confirmar'}",
+                f"## {note.title if note else cleaned}",
+                " · ".join(meta_bits),
                 r["url"],
             ]
         )
@@ -205,7 +280,8 @@ def newsletter(town, month, site):
         or parts.path not in ("", "/")
         or parts.query
         or parts.fragment
-        or parts.username
+        or parts.username is not None
+        or parts.password is not None
     ):
         raise ValueError("Cal una arrel HTTPS a SITE_URL")
     if not re.fullmatch(r"\d{4}-\d{2}", month):
