@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-17T17:29:10+00:00",
+  "updated": "2026-12-17T20:05:12+00:00",
   "items": [
     {
       "id": "e6b56bc08cfc596c",
@@ -11,7 +11,9 @@
       "published": "2026-12-17",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/imatges/EBM_La_Granada.jpeg",
+      "imageAlt": "Inauguració de l'Escola Bressol Municipal La Granada"
     },
     {
       "id": "9e89244dafab687b",
@@ -23,7 +25,9 @@
       "published": "2026-12-17",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/publicacions/vila/2026/La_Vila142_portada.jpg",
+      "imageAlt": "Edició d'hivern del butlletí municipal La Vila"
     },
     {
       "id": "b8c742b106533234",
@@ -35,7 +39,9 @@
       "published": "2026-12-16",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/imatges/Torrent_Llibre_actuacions_emergencia_1.jpg",
+      "imageAlt": "Reparació dels danys dels aiguats d’octubre al Torrent Llibre"
     },
     {
       "id": "1aef2cd941470ec9",
@@ -47,7 +53,9 @@
       "published": "2026-12-16",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/imatges/Ajuntament_facana_2024.jpeg",
+      "imageAlt": "Ple municipal extraordinari el dimarts 22 de desembre, 18 h"
     },
     {
       "id": "62c86dc02019d444",
@@ -59,7 +67,9 @@
       "published": "2026-12-16",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/fonts.jpeg",
+      "imageAlt": "fonts públiques"
     },
     {
       "id": "9aa863505bdfec46",
@@ -71,7 +81,9 @@
       "published": "2026-12-15",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/1-6.png",
+      "imageAlt": "Recollida Porta a Porta especial festes Nadal i Reis 2026/2027"
     },
     {
       "id": "b42d44a32ee32c64",
@@ -83,7 +95,9 @@
       "published": "2026-12-11",
       "expires": "2027-01-27",
       "kind": "edicte",
-      "note": "Matèria: Medi Ambient. Exposició pública oficial fins al 27/1/2027."
+      "note": "Matèria: Medi Ambient. Exposició pública oficial fins al 27/1/2027.",
+      "image": null,
+      "imageAlt": null
     },
     {
       "id": "79e19ac97cf39769",
@@ -95,7 +109,9 @@
       "published": "2026-12-11",
       "expires": "2027-01-27",
       "kind": "edicte",
-      "note": "Matèria: Medi Ambient. Exposició pública oficial fins al 27/1/2027."
+      "note": "Matèria: Medi Ambient. Exposició pública oficial fins al 27/1/2027.",
+      "image": null,
+      "imageAlt": null
     },
     {
       "id": "aa5a22f9b4ef4408",
@@ -107,7 +123,9 @@
       "published": "2026-12-11",
       "expires": "2027-02-11",
       "kind": "edicte",
-      "note": "Matèria: Urbanisme. Exposició pública oficial fins al 11/2/2027."
+      "note": "Matèria: Urbanisme. Exposició pública oficial fins al 11/2/2027.",
+      "image": null,
+      "imageAlt": null
     },
     {
       "id": "0868d8603210a436",
@@ -119,7 +137,9 @@
       "published": "2026-12-11",
       "expires": null,
       "kind": "anunci",
-      "note": "Publicació oficial al Butlletí Oficial de la Província de Barcelona."
+      "note": "Publicació oficial al Butlletí Oficial de la Província de Barcelona.",
+      "image": null,
+      "imageAlt": null
     },
     {
       "id": "e4893133f7d54df7",
@@ -131,7 +151,9 @@
       "published": "2026-12-11",
       "expires": null,
       "kind": "anunci",
-      "note": "El cercador del BOPB l’etiqueta com a «aprovació definitiva», però el PDF signat (acord Primer, pàg. 7) correspon a l’aprovació inicial amb exposició pública fins al 27/1/2027."
+      "note": "El cercador del BOPB l’etiqueta com a «aprovació definitiva», però el PDF signat (acord Primer, pàg. 7) correspon a l’aprovació inicial amb exposició pública fins al 27/1/2027.",
+      "image": null,
+      "imageAlt": null
     },
     {
       "id": "2f3ce4eba64b5127",
@@ -143,7 +165,9 @@
       "published": "2026-12-11",
       "expires": null,
       "kind": "anunci",
-      "note": "Publicació oficial al Butlletí Oficial de la Província de Barcelona."
+      "note": "Publicació oficial al Butlletí Oficial de la Província de Barcelona.",
+      "image": null,
+      "imageAlt": null
     },
     {
       "id": "8ca15f19435a3485",
@@ -155,7 +179,9 @@
       "published": "2026-12-11",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/imatges/NADAL_TAC_26.jpg",
+      "imageAlt": "El Nadal brilla al TAC"
     },
     {
       "id": "f124166257ed6c1a",
@@ -167,7 +193,9 @@
       "published": "2026-12-11",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/imatges/Riera_treballs_1.jpeg",
+      "imageAlt": "Restauració riera Vallforners"
     },
     {
       "id": "a540e10b295c1e90",
@@ -179,7 +207,9 @@
       "published": "2026-12-11",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/imatges/aqui_reciclem_1.png",
+      "imageAlt": "Campanya \"Aquí ho reciclem tot\""
     },
     {
       "id": "3621d124eba1dfcb",
@@ -191,7 +221,9 @@
       "published": "2026-12-10",
       "expires": "2027-03-08",
       "kind": "edicte",
-      "note": "Exposició pública oficial fins al 8/3/2027."
+      "note": "Exposició pública oficial fins al 8/3/2027.",
+      "image": null,
+      "imageAlt": null
     },
     {
       "id": "4016124767a30a23",
@@ -203,7 +235,9 @@
       "published": "2026-12-10",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/sociosanitari.png",
+      "imageAlt": "Obertes les inscripcions per al curs d'atenció sociosanitària a persones dependents"
     },
     {
       "id": "21ac80a6e0d209a8",
@@ -215,7 +249,9 @@
       "published": "2026-12-10",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/Post-XXSS-819x1024.png",
+      "imageAlt": "Cardedeu celebra la votació dels Pressupostos Participatius Juvenils 2027"
     },
     {
       "id": "d1650e8a1596d7e6",
@@ -227,7 +263,9 @@
       "published": "2026-12-10",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/Fira_de_Nadal_inclusiva.png",
+      "imageAlt": "31a Fira de Nadal i del torró artesà inclusiva"
     },
     {
       "id": "3a83d418367e59b1",
@@ -239,7 +277,9 @@
       "published": "2026-12-10",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/imatges/afores.jpg",
+      "imageAlt": "Els afores, invisibles com incendis"
     },
     {
       "id": "13df75127fcbbe64",
@@ -251,7 +291,9 @@
       "published": "2026-12-09",
       "expires": "2027-12-31",
       "kind": "edicte",
-      "note": "Matèria: Ordenances i reglaments. Exposició pública oficial fins al 31/12/2027."
+      "note": "Matèria: Ordenances i reglaments. Exposició pública oficial fins al 31/12/2027.",
+      "image": null,
+      "imageAlt": null
     },
     {
       "id": "3c851275aed49851",
@@ -263,7 +305,9 @@
       "published": "2026-12-09",
       "expires": "2027-01-26",
       "kind": "edicte",
-      "note": "Matèria: Ordenances i reglaments. Exposició pública oficial fins al 26/1/2027."
+      "note": "Matèria: Ordenances i reglaments. Exposició pública oficial fins al 26/1/2027.",
+      "image": null,
+      "imageAlt": null
     },
     {
       "id": "98d059500be0d2dd",
@@ -275,7 +319,9 @@
       "published": "2026-12-09",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/obres.png",
+      "imageAlt": "Propers treballs d'asfaltatge al Polígon Sud i en diversos carrers de la vila"
     },
     {
       "id": "6a7ca13cbe98e20f",
@@ -287,7 +333,9 @@
       "published": "2026-12-09",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/eleccions.png",
+      "imageAlt": "Informació sobre els tràmits perquè les persones estrangeres puguin votar a les eleccions municipals de 2027"
     },
     {
       "id": "dcba431a3eb427c0",
@@ -299,7 +347,9 @@
       "published": "2026-12-09",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/imatges/Arenas-del-silencio-scaled.jpg",
+      "imageAlt": "Documental “Sands of silence”"
     },
     {
       "id": "4681da6840817c66",
@@ -311,7 +361,9 @@
       "published": "2026-12-09",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/imatges/2027_calendari.jpg",
+      "imageAlt": "Calendari 2027"
     },
     {
       "id": "8f1dba25ad545300",
@@ -323,7 +375,9 @@
       "published": "2026-12-07",
       "expires": "2027-03-03",
       "kind": "edicte",
-      "note": "Exposició pública oficial fins al 3/3/2027."
+      "note": "Exposició pública oficial fins al 3/3/2027.",
+      "image": null,
+      "imageAlt": null
     },
     {
       "id": "dfcce298facf76bd",
@@ -335,7 +389,9 @@
       "published": "2026-12-07",
       "expires": null,
       "kind": "anunci",
-      "note": "Publicació oficial al Butlletí Oficial de la Província de Barcelona."
+      "note": "Publicació oficial al Butlletí Oficial de la Província de Barcelona.",
+      "image": null,
+      "imageAlt": null
     },
     {
       "id": "b8ba46b6a4922751",
@@ -347,7 +403,9 @@
       "published": "2026-12-07",
       "expires": null,
       "kind": "anunci",
-      "note": "Publicació oficial al Butlletí Oficial de la Província de Barcelona."
+      "note": "Publicació oficial al Butlletí Oficial de la Província de Barcelona.",
+      "image": null,
+      "imageAlt": null
     },
     {
       "id": "347c2559d670d9fe",
@@ -359,7 +417,9 @@
       "published": "2026-12-07",
       "expires": null,
       "kind": "anunci",
-      "note": "Publicació oficial al Butlletí Oficial de la Província de Barcelona."
+      "note": "Publicació oficial al Butlletí Oficial de la Província de Barcelona.",
+      "image": null,
+      "imageAlt": null
     },
     {
       "id": "4918f511b0f4aa32",
@@ -371,7 +431,9 @@
       "published": "2026-12-07",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/protocol_violencies_esport.jpeg",
+      "imageAlt": "Es presenta el Protocol per a la prevenció i l’abordatge de les violències en l’àmbit esportiu"
     },
     {
       "id": "2eeecd703a9b92b6",
@@ -383,7 +445,9 @@
       "published": "2026-12-03",
       "expires": "2026-12-24",
       "kind": "edicte",
-      "note": "Matèria: Govern. Exposició pública oficial fins al 24/12/2026."
+      "note": "Matèria: Govern. Exposició pública oficial fins al 24/12/2026.",
+      "image": null,
+      "imageAlt": null
     },
     {
       "id": "c33ec1024b96c36e",
@@ -395,7 +459,9 @@
       "published": "2026-12-03",
       "expires": "2026-12-24",
       "kind": "edicte",
-      "note": "Matèria: Govern. Exposició pública oficial fins al 24/12/2026."
+      "note": "Matèria: Govern. Exposició pública oficial fins al 24/12/2026.",
+      "image": null,
+      "imageAlt": null
     },
     {
       "id": "e2301cbd3c72639d",
@@ -407,7 +473,9 @@
       "published": "2026-12-03",
       "expires": "2027-01-20",
       "kind": "edicte",
-      "note": "Matèria: Ordenances i reglaments. Exposició pública oficial fins al 20/1/2027."
+      "note": "Matèria: Ordenances i reglaments. Exposició pública oficial fins al 20/1/2027.",
+      "image": null,
+      "imageAlt": null
     },
     {
       "id": "dfeeda894881f696",
@@ -419,7 +487,9 @@
       "published": "2026-12-03",
       "expires": null,
       "kind": "anunci",
-      "note": "Publicació oficial al Butlletí Oficial de la Província de Barcelona."
+      "note": "Publicació oficial al Butlletí Oficial de la Província de Barcelona.",
+      "image": null,
+      "imageAlt": null
     },
     {
       "id": "bf95ccf1c51c8b0a",
@@ -431,7 +501,9 @@
       "published": "2026-12-03",
       "expires": null,
       "kind": "anunci",
-      "note": "Publicació oficial al Butlletí Oficial de la Província de Barcelona."
+      "note": "Publicació oficial al Butlletí Oficial de la Província de Barcelona.",
+      "image": null,
+      "imageAlt": null
     },
     {
       "id": "1d2b6060716c14c4",
@@ -443,7 +515,9 @@
       "published": "2026-12-03",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/imatges/plantacio_arbrat_1.jpeg",
+      "imageAlt": "Més arbres a carrers i places de Cardedeu"
     },
     {
       "id": "1531614248ee5f19",
@@ -455,7 +529,9 @@
       "published": "2026-12-03",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/imatges/Cant_Sibil.la_2026_w.jpg",
+      "imageAlt": "Cant de la Sibil·la 2026"
     },
     {
       "id": "8c5c67776d8039bc",
@@ -467,7 +543,9 @@
       "published": "2026-12-02",
       "expires": null,
       "kind": "anunci",
-      "note": "Publicació oficial al Butlletí Oficial de la Província de Barcelona."
+      "note": "Publicació oficial al Butlletí Oficial de la Província de Barcelona.",
+      "image": null,
+      "imageAlt": null
     },
     {
       "id": "a2598520b6d8aaf8",
@@ -479,7 +557,9 @@
       "published": "2026-12-02",
       "expires": null,
       "kind": "anunci",
-      "note": "Publicació oficial al Butlletí Oficial de la Província de Barcelona."
+      "note": "Publicació oficial al Butlletí Oficial de la Província de Barcelona.",
+      "image": null,
+      "imageAlt": null
     },
     {
       "id": "5211e1fdc422be9f",
@@ -491,7 +571,9 @@
       "published": "2026-12-01",
       "expires": "2027-01-04",
       "kind": "edicte",
-      "note": "Matèria: Ordenances i reglaments. Exposició pública oficial fins al 4/1/2027."
+      "note": "Matèria: Ordenances i reglaments. Exposició pública oficial fins al 4/1/2027.",
+      "image": null,
+      "imageAlt": null
     },
     {
       "id": "751f3088116dde39",
@@ -503,7 +585,9 @@
       "published": "2026-12-01",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/Curs_Xaxes_Socials_.jpeg",
+      "imageAlt": "Setze persones participen al curs de continguts per a xarxes socials, a La Mongia"
     },
     {
       "id": "b63a1a843b277e0a",
@@ -515,7 +599,9 @@
       "published": "2026-11-30",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/FiradeNadal_cartell_A3_2026_page-0001__1_.jpg",
+      "imageAlt": "Cardedeu celebra la 31a Fira de Nadal i del Torró Artesà"
     },
     {
       "id": "e4cf5200b7969a69",
@@ -527,7 +613,9 @@
       "published": "2026-11-27",
       "expires": "2026-12-31",
       "kind": "edicte",
-      "note": "Matèria: Govern. Exposició pública oficial fins al 31/12/2026."
+      "note": "Matèria: Govern. Exposició pública oficial fins al 31/12/2026.",
+      "image": null,
+      "imageAlt": null
     },
     {
       "id": "306f0b12f4f99c12",
@@ -539,7 +627,9 @@
       "published": "2026-11-27",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/a3_fabrica_somnis_page-0001.jpg",
+      "imageAlt": "Cardedeu és Nadal 2026/27!"
     },
     {
       "id": "21159e4ee539fb73",
@@ -551,7 +641,9 @@
       "published": "2026-11-27",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/eleccions_2026.png",
+      "imageAlt": null
     },
     {
       "id": "8d734295a590b7a1",
@@ -563,7 +655,9 @@
       "published": "2026-11-26",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/Inundacions_Cardedeu.jpeg",
+      "imageAlt": "L’Ajuntament de Cardedeu organitza un taller d’autoprotecció davant les inundacions"
     },
     {
       "id": "4b7ccb6fbe4c0592",
@@ -575,7 +669,9 @@
       "published": "2026-11-25",
       "expires": null,
       "kind": "anunci",
-      "note": "Publicació oficial al Butlletí Oficial de la Província de Barcelona."
+      "note": "Publicació oficial al Butlletí Oficial de la Província de Barcelona.",
+      "image": null,
+      "imageAlt": null
     },
     {
       "id": "db547804c384f972",
@@ -587,7 +683,9 @@
       "published": "2026-11-25",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/cartell_embarasXXSS_page-0001.jpg",
+      "imageAlt": "“Embaràs actiu”, el nou programa municipal per a un embaràs saludable"
     },
     {
       "id": "48c05f79ed3247ee",
@@ -599,7 +697,9 @@
       "published": "2026-11-25",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/obres.png",
+      "imageAlt": "Tasques de condicionament al camí de Can Bordoi"
     },
     {
       "id": "1832c8b24c2309f6",
@@ -611,7 +711,9 @@
       "published": "2026-11-23",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/siluetes.jpg",
+      "imageAlt": "Siluetes contra les violències masclistes en diferents equipaments municipals"
     },
     {
       "id": "902755a1861d8361",
@@ -623,7 +725,9 @@
       "published": "2026-11-23",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/Ajuntament_facana_2024.jpeg",
+      "imageAlt": "Ple municipal ordinari el dijous 26 de novembre, 18 h"
     },
     {
       "id": "3657833dbd24b74e",
@@ -635,7 +739,9 @@
       "published": "2026-11-23",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/nadalego.png",
+      "imageAlt": "L’encesa dels llums dona el tret de sortida al Nadal a Cardedeu"
     },
     {
       "id": "f12850b4456a7ccd",
@@ -647,7 +753,9 @@
       "published": "2026-11-23",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/habitatge23.11.2026.png",
+      "imageAlt": "Al·legacions i llistes definitives habitatges HPO"
     },
     {
       "id": "e8e5c244124d8d96",
@@ -659,7 +767,9 @@
       "published": "2026-11-20",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/postal_concurs_Nadal_2026.jpg",
+      "imageAlt": "Teia Llorens guanya el Concurs Postal de Nadal 2026"
     },
     {
       "id": "6eabc92804fa463e",
@@ -671,7 +781,9 @@
       "published": "2026-11-20",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/FEST_IN_2026_Cartells_A3_org_1.jpg",
+      "imageAlt": "4a edició del Fest-IN, la festa de la inclusivitat"
     },
     {
       "id": "310c8e6847620869",
@@ -683,7 +795,9 @@
       "published": "2026-11-19",
       "expires": null,
       "kind": "noticia",
-      "note": null
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/ressona_jove.jpg",
+      "imageAlt": "Ressona Jove 2026"
     },
     {
       "id": "3d0ca73d22abe0e5",
@@ -695,7 +809,9 @@
       "published": "2026-11-18",
       "expires": "2026-12-18",
       "kind": "edicte",
-      "note": "Matèria: Urbanisme. Exposició pública oficial fins al 18/12/2026."
+      "note": "Matèria: Urbanisme. Exposició pública oficial fins al 18/12/2026.",
+      "image": null,
+      "imageAlt": null
     },
     {
       "id": "92590db26e88beb0",
@@ -707,7 +823,9 @@
       "published": "2026-11-17",
       "expires": "2027-01-17",
       "kind": "edicte",
-      "note": "Matèria: Contractació pública. Exposició pública oficial fins al 17/1/2027."
+      "note": "Matèria: Contractació pública. Exposició pública oficial fins al 17/1/2027.",
+      "image": null,
+      "imageAlt": null
     },
     {
       "id": "cc7dd4deaead332e",
@@ -719,7 +837,9 @@
       "published": "2026-11-13",
       "expires": "2026-12-28",
       "kind": "edicte",
-      "note": "Matèria: Ordenances i reglaments. Exposició pública oficial fins al 28/12/2026."
+      "note": "Matèria: Ordenances i reglaments. Exposició pública oficial fins al 28/12/2026.",
+      "image": null,
+      "imageAlt": null
     }
   ]
 }

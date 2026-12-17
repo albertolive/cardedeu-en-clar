@@ -210,7 +210,10 @@
           "url": "https://www.cardedeu.cat/actualitat/avisos/informacio-sobre-els-tramits-perque-les-persones-estrangeres-puguin-votar-a-les-eleccions-municipals-de-2027.html"
         }
       ],
-      "art": null
+      "art": null,
+      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/eleccions.png",
+      "imageAlt": "Informació sobre els tràmits perquè les persones estrangeres puguin votar a les eleccions municipals de 2027",
+      "imageCredit": "Ajuntament de Cardedeu"
     },
     {
       "slug": "esport",
@@ -233,7 +236,10 @@
           "url": "https://www.cardedeu.cat/media/repository/noticies/documents/Resum_Protocol.pdf#page=5"
         }
       ],
-      "art": null
+      "art": null,
+      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/protocol_violencies_esport.jpeg",
+      "imageAlt": "Presentació del Protocol per a la prevenció i l’abordatge de les violències en l’àmbit esportiu",
+      "imageCredit": "Ajuntament de Cardedeu"
     },
     {
       "slug": "feina",
@@ -251,7 +257,10 @@
           "url": "https://www.cardedeu.cat/actualitat/noticies/obertes-les-inscripcions-per-al-curs-datencio-sociosanitaria-a-persones-dependents.html"
         }
       ],
-      "art": null
+      "art": null,
+      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/sociosanitari.png",
+      "imageAlt": "Obertes les inscripcions per al curs d’atenció sociosanitària a persones dependents",
+      "imageCredit": "Ajuntament de Cardedeu"
     },
     {
       "slug": "rieres",
@@ -278,7 +287,10 @@
           "url": "https://www.cardedeu.cat/actualitat/noticies/reparacio-dels-danys-dels-aiguats-doctubre-al-torrent-llibre.html"
         }
       ],
-      "art": null
+      "art": null,
+      "image": "https://www.cardedeu.cat/media/repository/imatges/plantacio_arbrat_1.jpeg",
+      "imageAlt": "Plantació d’arbrat a carrers i places de Cardedeu",
+      "imageCredit": "Ajuntament de Cardedeu"
     },
     {
       "slug": "cubells",
@@ -297,7 +309,10 @@
           "url": "https://www.cardedeu.cat/actualitat/noticies/recollida-porta-a-porta-especial-festes-nadal-i-reis-20262027.html"
         }
       ],
-      "art": null
+      "art": null,
+      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/1-6.png",
+      "imageAlt": "Recollida Porta a Porta especial festes Nadal i Reis 2026/2027",
+      "imageCredit": "Ajuntament de Cardedeu"
     },
     {
       "slug": "cultura",
@@ -320,7 +335,10 @@
           "url": "https://www.cardedeu.cat/actualitat/noticies/els-afores-invisibles-com-incendis-nova-exposicio-del-cicle-cardedeu-arts-visuals-del-museu.html"
         }
       ],
-      "art": null
+      "art": null,
+      "image": "https://www.cardedeu.cat/media/repository/imatges/Cant_Sibil.la_2026_w.jpg",
+      "imageAlt": "Cant de la Sibil·la 2026",
+      "imageCredit": "Ajuntament de Cardedeu"
     }
   ]
 }

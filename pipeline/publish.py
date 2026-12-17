@@ -10,8 +10,9 @@ from typing import Literal
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
+from .collect import is_reusable_image
 from .editor import history, parse_note, resolve_section
 from .store import config, town_dir
 from .taxonomy import SECTIONS, SOURCES, classify, clean_title, is_public, norm
@@ -40,6 +41,8 @@ class NovetatItem(BaseModel):
     expires: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     kind: Literal["noticia", "edicte", "anunci"]
     note: str | None = Field(default=None, max_length=320)
+    image: str | None = Field(default=None, max_length=500)
+    imageAlt: str | None = Field(default=None, max_length=220)
 
     @field_validator("published", "expires")
     @classmethod
@@ -48,11 +51,13 @@ class NovetatItem(BaseModel):
             date.fromisoformat(value)
         return value
 
-    @field_validator("sourceUrl")
+    @field_validator("sourceUrl", "image")
     @classmethod
-    def check_https(cls, value: str) -> str:
+    def check_https(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
         parts = urlsplit(value)
-        if parts.scheme != "https" or not parts.hostname:
+        if parts.scheme != "https" or not parts.hostname or parts.username:
             raise ValueError("URL no segura")
         return value
 
@@ -63,13 +68,19 @@ class NovetatItem(BaseModel):
             raise ValueError(f"Secció desconeguda: {value}")
         return value
 
-    @field_validator("note", mode="before")
+    @field_validator("note", "imageAlt", mode="before")
     @classmethod
-    def normalize_note(cls, value: str | None) -> str | None:
+    def normalize_optional_text(cls, value: str | None) -> str | None:
         if isinstance(value, str):
             value = value.strip()
             return value or None
         return value
+
+    @model_validator(mode="after")
+    def clear_orphan_image_alt(self) -> NovetatItem:
+        if not self.image:
+            self.imageAlt = None
+        return self
 
 
 class NovetatsFeed(BaseModel):
@@ -113,10 +124,12 @@ def build_novetats(db, town, *, now=None) -> list[dict]:
 
     rows = db.execute(
         """SELECT v.url, v.title, v.published, v.seen, v.excerpt, v.parent, v.digest,
-                  m.source, m.kind, m.category, m.expires, s.summary
+                  m.source, m.kind, m.category, m.expires, s.summary,
+                  md.image AS media_image, md.alt AS media_alt
            FROM versions v
            LEFT JOIN metadata m ON m.town=v.town AND m.url=v.url
            LEFT JOIN summaries s ON s.town=v.town AND s.digest=v.digest
+           LEFT JOIN media md ON md.town=v.town AND md.url=v.url
            WHERE v.town=?
              AND v.parent IS NULL
              AND NOT EXISTS (
@@ -179,6 +192,11 @@ def build_novetats(db, town, *, now=None) -> list[dict]:
             if corr_note and is_public(corr_note):
                 note = corr_note
 
+        raw_img = r.get("media_image")
+        raw_alt = r.get("media_alt")
+        image = is_reusable_image(raw_img, raw_alt, url) if raw_img else None
+        image_alt = _fit_text(raw_alt.strip(), 220) if image and raw_alt and raw_alt.strip() else None
+
         items.append(
             NovetatItem(
                 id=sha256(url.encode()).hexdigest()[:16],
@@ -191,6 +209,8 @@ def build_novetats(db, town, *, now=None) -> list[dict]:
                 expires=expires,
                 kind=kind,
                 note=note,
+                image=image,
+                imageAlt=image_alt,
             )
         )
 

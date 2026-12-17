@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS media (
+  town TEXT NOT NULL, url TEXT NOT NULL, image TEXT NOT NULL, alt TEXT,
+  PRIMARY KEY(town,url)
+);

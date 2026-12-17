@@ -9,17 +9,31 @@ from zoneinfo import ZoneInfo
 from pipeline.backup import snapshot
 from pipeline.collect import (
     article_html,
+    article_image,
     collect,
     extract_pdf,
     feed,
+    feed_enclosures,
+    is_reusable_image,
     iso_dmy,
     link,
     parse_bopb_search,
     parse_etauler_rss,
     record,
+    save_media,
     save_meta,
 )
-from pipeline.editor import Note, enrich, history, newsletter, parse_ai_payload, report, reserve
+from pipeline.editor import (
+    Note,
+    compose_edition,
+    enrich,
+    history,
+    newsletter,
+    parse_ai_payload,
+    report,
+    reserve,
+)
+from pipeline.llm import LLMFormatError, LLMQuotaExceeded, complete_json, configured_candidates
 from pipeline.publish import NovetatItem, build_novetats, publish
 from pipeline.store import ROOT, Local, migrate, town_dir
 from pipeline.taxonomy import classify, clean_title, is_public
@@ -587,3 +601,495 @@ class PipelineTests(TestCase):
             newsletter("cardedeu", "2026-12", "javascript:alert()")
         with self.assertRaises(ValueError):
             newsletter("cardedeu", "2026-12", "https://:secret@example.org")
+
+    def test_official_image_extraction_and_copyright_filter(self):
+        rss = b"""<rss><channel><item>
+        <link>https://www.cardedeu.cat/actualitat/noticies/parc.html</link>
+        <enclosure url="https://www.cardedeu.cat/media/repository/imatges/parc.jpg" type="image/jpeg" />
+        </item></channel></rss>"""
+        encs = feed_enclosures(rss, "https://www.cardedeu.cat/rss/11")
+        self.assertEqual(
+            encs["https://www.cardedeu.cat/actualitat/noticies/parc.html"],
+            "https://www.cardedeu.cat/media/repository/imatges/parc.jpg",
+        )
+
+        page_ok = (
+            b'<html><head><meta property="og:image" content="https://www.cardedeu.cat/media/repository/imatges/parc.jpg"></head>'
+            b'<body><main><h1>Parc</h1><img src="/media/repository/imatges/parc.jpg" alt="Vista del parc municipal"></main></body></html>'
+        )
+        img, alt = article_image(
+            page_ok,
+            "https://www.cardedeu.cat/actualitat/noticies/parc.html",
+            enclosure="https://www.cardedeu.cat/media/repository/imatges/parc.jpg",
+        )
+        self.assertEqual(img, "https://www.cardedeu.cat/media/repository/imatges/parc.jpg")
+        self.assertEqual(alt, "Vista del parc municipal")
+
+        page_copyright = (
+            b'<html><head><meta property="og:image" content="https://www.cardedeu.cat/media/repository/imatges/parc.jpg"></head>'
+            b'<body><main><img src="/media/repository/imatges/parc.jpg" alt="Foto \xc2\xa9 Autor Extern"></main></body></html>'
+        )
+        self.assertEqual(
+            article_image(
+                page_copyright,
+                "https://www.cardedeu.cat/actualitat/noticies/parc.html",
+                enclosure="https://www.cardedeu.cat/media/repository/imatges/parc.jpg",
+            ),
+            (None, None),
+        )
+        self.assertIsNone(
+            is_reusable_image(
+                "https://other.example/foto.jpg",
+                "Foto",
+                "https://www.cardedeu.cat/actualitat/noticies/parc.html",
+            )
+        )
+        self.assertIsNone(
+            is_reusable_image(
+                "https://www.cardedeu.cat/media/foto.jpg",
+                "Autor https://flickr.com/foto",
+                "https://www.cardedeu.cat/actualitat/noticies/parc.html",
+            )
+        )
+        self.assertIsNone(
+            is_reusable_image(
+                "https://www.cardedeu.cat/media/logo-ajuntament.png",
+                "Logo",
+                "https://www.cardedeu.cat/actualitat/noticies/parc.html",
+            )
+        )
+
+    def test_publish_includes_reusable_official_image_and_clears_removed(self):
+        url = "https://www.cardedeu.cat/actualitat/noticies/obres-parc.html"
+        save_meta(self.db, "cardedeu", url, "Ajuntament", "noticia")
+        save_media(
+            self.db,
+            "cardedeu",
+            url,
+            "https://www.cardedeu.cat/media/repository/imatges/obres.jpeg",
+            "Obres al parc",
+        )
+        record(
+            self.db,
+            "cardedeu",
+            url,
+            "Obres de millora al parc",
+            "Actuacions d'arranjament al parc del municipi.",
+            "2026-12-16",
+            NOW.isoformat(),
+        )
+        items = build_novetats(self.db, "cardedeu", now=NOW)
+        self.assertEqual(
+            items[0]["image"], "https://www.cardedeu.cat/media/repository/imatges/obres.jpeg"
+        )
+        self.assertEqual(items[0]["imageAlt"], "Obres al parc")
+
+        save_media(self.db, "cardedeu", url, None, None)
+        items_after = build_novetats(self.db, "cardedeu", now=NOW)
+        self.assertIsNone(items_after[0]["image"])
+        self.assertIsNone(items_after[0]["imageAlt"])
+
+        orphan = NovetatItem(
+            id="12345678",
+            title="Notícia sense foto",
+            source="Ajuntament",
+            sourceUrl=url,
+            section="Administració",
+            published="2026-12-16",
+            kind="noticia",
+            image=None,
+            imageAlt="Text orfe",
+        )
+        self.assertIsNone(orphan.imageAlt)
+
+    def test_llm_router_orders_providers_and_falls_back(self):
+        env = {
+            "GEMINI_API_KEY": "g-key",
+            "OPENROUTER_API_KEY": "or-key",
+            "AI_TOKEN": "cf-key",
+            "CF_ACCOUNT_ID": "acc",
+        }
+        cands = configured_candidates(env)
+        self.assertEqual(cands[0], ("gemini", "gemini-4-hydrogen"))
+        self.assertEqual(cands[1], ("gemini", "gemini-3.8-flash"))
+        self.assertIn(("openrouter", "z-ai/glm-5.3:free"), cands)
+        self.assertIn(("cloudflare", "@cf/qwen/qwen3.8-27b"), cands)
+
+        seen_models = []
+
+        def fake_caller(provider, model, _sys, _usr, _schema):
+            seen_models.append((provider, model))
+            if model == "gemini-4-hydrogen":
+                raise ValueError("quota")
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "title": "Ple extraordinari",
+                                    "summary": "El Ple debat el pressupost municipal.",
+                                    "evidence": "El ple es reuneix el dia 22",
+                                    "verify": "Confirmar acta oficial",
+                                }
+                            )
+                        }
+                    }
+                ]
+            }
+
+        res = complete_json("sys", "usr", Note, env=env, caller=fake_caller)
+        self.assertEqual(res.provider, "gemini")
+        self.assertEqual(res.model, "gemini-3.8-flash")
+        self.assertEqual(len(res.tried), 1)
+        self.assertEqual(seen_models, [("gemini", "gemini-4-hydrogen"), ("gemini", "gemini-3.8-flash")])
+
+        with self.assertRaises(RuntimeError):
+            complete_json("sys", "usr", Note, env={})
+
+    def test_compose_edition_verifies_sources_privacy_and_images(self):
+        url_ok = "https://www.cardedeu.cat/actualitat/noticies/poum-taller.html"
+        url_priv = "https://tauler.seu-e.cat/detall?idEns=804620002&idEdicte=PRIV1"
+        save_meta(self.db, "cardedeu", url_ok, "Ajuntament", "noticia")
+        save_media(
+            self.db,
+            "cardedeu",
+            url_ok,
+            "https://www.cardedeu.cat/media/repository/imatges/poum.jpg",
+            "Taller obert del POUM",
+        )
+        record(
+            self.db,
+            "cardedeu",
+            url_ok,
+            "Tallers oberts del nou POUM de Cardedeu",
+            "L'Ajuntament obre els tallers participatius del POUM durant el gener.",
+            "2027-01-12",
+            "2027-01-12T10:00:00+00:00",
+        )
+        save_meta(self.db, "cardedeu", url_priv, "e-Tauler", "edicte")
+        record(
+            self.db,
+            "cardedeu",
+            url_priv,
+            "Llista definitiva d'admesos i exclosos del procés selectiu",
+            "Aspirants admesos amb DNI anonimitzat.",
+            "2027-01-14",
+            "2027-01-14T10:00:00+00:00",
+        )
+
+        sent_payloads = []
+
+        def fake_caller(_provider, _model, _sys, user_content, _schema):
+            sent_payloads.append(json.loads(user_content))
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "title": "El gener del POUM",
+                                    "articles": [
+                                        {
+                                            "slug": "tallers-poum",
+                                            "section": "Urbanisme",
+                                            "topic": "El nou POUM",
+                                            "title": "Comencen els tallers del nou POUM",
+                                            "summary": "El veïnat pot participar en les sessions de gener sobre el nou pla urbanístic.",
+                                            "paragraphs": [
+                                                "L'Ajuntament ha obert el calendari de tallers del nou POUM.",
+                                                "Les sessions recullen aportacions sobre equipaments i espais oberts.",
+                                            ],
+                                            "follow": "Caldrà comprovar el calendari de retorn de propostes.",
+                                            "sources": [
+                                                {"label": "Avís municipal", "url": url_ok},
+                                                {
+                                                    "label": "URL inventada",
+                                                    "url": "https://fake.example/inventada",
+                                                },
+                                            ],
+                                        },
+                                        {
+                                            "slug": "article-inventat",
+                                            "section": "Administració",
+                                            "topic": "Inventat",
+                                            "title": "Article sense font real",
+                                            "summary": "Aquest article només cita una URL inventada.",
+                                            "paragraphs": ["No s'ha de publicar mai."],
+                                            "follow": "Descartar.",
+                                            "sources": [
+                                                {
+                                                    "label": "Falsa",
+                                                    "url": "https://fake.example/no-existeix",
+                                                }
+                                            ],
+                                        },
+                                    ],
+                                }
+                            )
+                        }
+                    }
+                ]
+            }
+
+        with TemporaryDirectory() as tmp:
+            tdir = Path(tmp) / "cardedeu"
+            (tdir / "edicions").mkdir(parents=True)
+            (tdir / "municipi.json").write_text(
+                (ROOT / "municipis/cardedeu/municipi.json").read_text()
+            )
+            (tdir / "edicions/2026-12.json").write_text(
+                (ROOT / "municipis/cardedeu/edicions/2026-12.json").read_text()
+            )
+            var_dir = Path(tmp) / "var"
+            with (
+                patch("pipeline.editor.town_dir", return_value=tdir),
+                patch("pipeline.store.town_dir", return_value=tdir),
+                patch("pipeline.editor.VAR", var_dir),
+                patch.dict("os.environ", {"GEMINI_API_KEY": "test-key"}, clear=True),
+            ):
+                edition, outcome, target = compose_edition(
+                    self.db,
+                    "cardedeu",
+                    "2027-01",
+                    caller=fake_caller,
+                    now=datetime(2027, 2, 1, 8, tzinfo=UTC),
+                )
+                self.assertEqual(outcome.model, "gemini-4-hydrogen")
+                self.assertEqual(edition["number"], "01")
+                self.assertEqual(edition["date"], "2027-01-31")
+                self.assertFalse(edition["pilot"])
+                self.assertEqual(len(edition["articles"]), 1)
+                art = edition["articles"][0]
+                self.assertEqual([s["url"] for s in art["sources"]], [url_ok])
+                self.assertEqual(
+                    art["image"], "https://www.cardedeu.cat/media/repository/imatges/poum.jpg"
+                )
+                self.assertEqual(art["imageCredit"], "Ajuntament de Cardedeu")
+                self.assertTrue(target.is_file())
+                self.assertTrue((var_dir / "cardedeu" / "2027-01.pr.md").is_file())
+                sent_urls = {d["url"] for d in sent_payloads[0]["documents"]}
+                self.assertEqual(sent_urls, {url_ok})
+                with self.assertRaises(FileExistsError):
+                    compose_edition(
+                        self.db,
+                        "cardedeu",
+                        "2027-01",
+                        caller=fake_caller,
+                        now=datetime(2027, 2, 1, 8, tzinfo=UTC),
+                    )
+                forced_edition, _, _ = compose_edition(
+                    self.db,
+                    "cardedeu",
+                    "2027-01",
+                    caller=fake_caller,
+                    force=True,
+                    now=datetime(2027, 2, 1, 8, tzinfo=UTC),
+                )
+                self.assertEqual(forced_edition["number"], "01")
+
+    def test_round1_review_hardening_cases(self):
+        dup_img_html = (
+            b'<html><body><main>'
+            b'<img src="/media/repository/imatges/foto.jpg" alt="">'
+            b'<figure><img src="/media/repository/imatges/foto.jpg" alt="Vista">'
+            b'<figcaption>Foto amb drets d\'autor de tercers</figcaption></figure>'
+            b'</main></body></html>'
+        )
+        self.assertEqual(
+            article_image(
+                dup_img_html, "https://www.cardedeu.cat/actualitat/noticies/demo.html"
+            ),
+            (None, None),
+        )
+
+        long_url = "https://www.cardedeu.cat/media/" + ("a" * 490) + ".jpg"
+        self.assertIsNone(
+            is_reusable_image(long_url, "Foto", "https://www.cardedeu.cat/actualitat/noticies/a.html")
+        )
+
+        with self.assertRaises(RuntimeError):
+            configured_candidates({"AI_PROVIDER": "desconegut", "GEMINI_API_KEY": "k"})
+        with self.assertRaises(RuntimeError):
+            configured_candidates({"AI_MODEL": "@cf/qwen/qwen3.8-27b", "GEMINI_API_KEY": "k"})
+
+        bad_calls = 0
+
+        def bad_json_caller(_p, _m, _s, _u, _sc):
+            nonlocal bad_calls
+            bad_calls += 1
+            return {"choices": [None]}
+
+        with self.assertRaises(LLMFormatError):
+            complete_json(
+                "sys",
+                "usr",
+                Note,
+                env={"GEMINI_API_KEY": "k"},
+                caller=bad_json_caller,
+            )
+        self.assertEqual(bad_calls, 3)
+
+        attempts = 0
+
+        def limit_two():
+            nonlocal attempts
+            attempts += 1
+            return attempts <= 2
+
+        with self.assertRaises(LLMQuotaExceeded):
+            complete_json(
+                "sys",
+                "usr",
+                Note,
+                env={"GEMINI_API_KEY": "k"},
+                caller=bad_json_caller,
+                before_call=limit_two,
+            )
+        self.assertEqual(attempts, 3)
+
+        url = "https://www.cardedeu.cat/actualitat/noticies/editada.html"
+        save_meta(self.db, "cardedeu", url, "Ajuntament", "noticia")
+        record(
+            self.db,
+            "cardedeu",
+            url,
+            "Pla de mobilitat municipal",
+            "Versió publicada al gener de 2027 sobre mobilitat.",
+            "2027-01-10",
+            "2027-01-10T10:00:00+00:00",
+        )
+        record(
+            self.db,
+            "cardedeu",
+            url,
+            "Pla de mobilitat municipal",
+            "Versió revisada al febrer de 2027 amb annex nou.",
+            "2027-01-10",
+            "2027-02-02T10:00:00+00:00",
+        )
+
+        def single_article_caller(_p, _m, _s, usr, _sc):
+            docs = json.loads(usr)["documents"]
+            self.assertEqual([d["url"] for d in docs], [url])
+            self.assertIn("gener de 2027", docs[0]["excerpt"])
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "title": "Mobilitat al gener",
+                                    "articles": [
+                                        {
+                                            "slug": "proposta-de-nomenament",
+                                            "section": "Mobilitat",
+                                            "topic": "Mobilitat",
+                                            "title": "Canvis al pla de mobilitat",
+                                            "summary": "Resum públic verificat sobre els canvis al pla de mobilitat.",
+                                            "paragraphs": ["Explicació clara per al veïnat."],
+                                            "follow": "Seguiment previst al ple vinent.",
+                                            "sources": [
+                                                {
+                                                    "label": "Llista definitiva d'admesos i exclosos",
+                                                    "url": url,
+                                                }
+                                            ],
+                                        }
+                                    ],
+                                }
+                            )
+                        }
+                    }
+                ]
+            }
+
+        with TemporaryDirectory() as tmp:
+            tdir = Path(tmp) / "cardedeu"
+            (tdir / "edicions").mkdir(parents=True)
+            (tdir / "municipi.json").write_text(
+                (ROOT / "municipis/cardedeu/municipi.json").read_text()
+            )
+            with (
+                patch("pipeline.editor.town_dir", return_value=tdir),
+                patch("pipeline.store.town_dir", return_value=tdir),
+                patch("pipeline.editor.VAR", Path(tmp) / "var"),
+                patch.dict("os.environ", {"GEMINI_API_KEY": "k"}, clear=True),
+            ):
+                ed, _, _ = compose_edition(
+                    self.db,
+                    "cardedeu",
+                    "2027-01",
+                    caller=single_article_caller,
+                    now=datetime(2027, 2, 3, 8, tzinfo=UTC),
+                )
+        self.assertEqual(ed["articles"][0]["slug"], "canvis-al-pla-de-mobilitat")
+        self.assertEqual(ed["articles"][0]["sources"][0]["label"], "Pla de mobilitat municipal")
+
+    def test_enrich_caps_per_row_attempts_and_quarantines_without_starvation(self):
+        bad_url = "https://www.cardedeu.cat/actualitat/noticies/mal-format.html"
+        good_url = "https://www.cardedeu.cat/actualitat/noticies/bon-format.html"
+        record(
+            self.db,
+            "cardedeu",
+            good_url,
+            "Nova pista esportiva",
+            "L'Ajuntament obre una nova pista esportiva municipal al barri nord.",
+            "2026-12-10",
+            "2026-12-10T10:00:00+00:00",
+        )
+        record(
+            self.db,
+            "cardedeu",
+            bad_url,
+            "Document mal formatat",
+            "Text oficial que sempre provoca JSON invàlid al model.",
+            "2026-12-11",
+            "2026-12-11T10:00:00+00:00",
+        )
+
+        calls = []
+
+        def fake_call_provider(provider, model, _sys, user_content, _schema, **_kw):
+            calls.append((provider, model))
+            doc = json.loads(user_content)
+            if doc["title"] == "Document mal formatat":
+                return {"choices": [{"message": {"content": "not json"}}]}
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "title": "Nova pista esportiva municipal",
+                                    "section": "Infància",
+                                    "topic": "Esport",
+                                    "summary": "Nova pista esportiva oberta al barri nord.",
+                                    "evidence": "nova pista esportiva municipal",
+                                    "verify": "Horaris d'obertura pendents.",
+                                }
+                            )
+                        }
+                    }
+                ]
+            }
+
+        env = {
+            "GEMINI_API_KEY": "g",
+            "OPENROUTER_API_KEY": "o",
+            "AI_TOKEN": "c",
+            "CF_ACCOUNT_ID": "acc",
+        }
+        with (
+            patch.dict("os.environ", env, clear=True),
+            patch("pipeline.llm._call_provider", side_effect=fake_call_provider),
+            self.assertRaises(ValueError),
+        ):
+            enrich(self.db, "cardedeu")
+
+        self.assertEqual(len(calls), 4)
+        self.assertEqual([p for p, _ in calls[:3]], ["gemini", "openrouter", "cloudflare"])
+        self.assertEqual(len(self.db.execute("SELECT * FROM rejected_notes WHERE town='cardedeu'")), 1)
+        self.assertEqual(len(self.db.execute("SELECT * FROM summaries WHERE town='cardedeu'")), 1)
+        usage = self.db.execute("SELECT attempts FROM quota")[0]["attempts"]
+        self.assertEqual(usage, 4)

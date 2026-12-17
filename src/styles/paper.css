@@ -288,9 +288,27 @@ main.wrap {
   aspect-ratio: 2.16;
   margin-bottom: 23px;
 }
-.art.large:not(.vila) {
+.art.large:not(.vila):not(.official-photo) {
   max-width: 508px;
   aspect-ratio: 1.5;
+}
+.art.official-photo {
+  aspect-ratio: 16 / 9;
+  margin-bottom: 0;
+}
+.official-figure {
+  margin: 0 0 18px;
+}
+.official-figure[hidden],
+.radar-media[hidden],
+.listing-media[hidden] {
+  display: none;
+}
+.media-credit {
+  margin-top: 6px;
+  font-size: 0.75rem;
+  color: var(--muted);
+  line-height: 1.3;
 }
 small,
 .lead small span {
@@ -486,6 +504,33 @@ aside .more {
   gap: 20px;
   padding: 24px 0;
 }
+.listing-body {
+  flex: 1;
+  min-width: 0;
+}
+.listing-media {
+  flex: 0 0 132px;
+  display: flex;
+  flex-direction: column;
+  align-self: flex-start;
+  margin-top: 4px;
+}
+.listing-thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: 5px;
+  overflow: hidden;
+  background: #e8e4d3;
+  outline: 1px solid oklch(0 0 0 / 0.1);
+  outline-offset: -1px;
+}
+.listing-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
 .listing h2,
 .listing h3 {
   margin: 8px 0 10px;
@@ -500,7 +545,43 @@ aside .more {
   padding: 18px 0;
   display: flex;
   flex-direction: column;
+  gap: 10px;
+}
+.radar-item.has-media {
+  display: grid;
+  grid-template-columns: 188px minmax(0, 1fr);
+  gap: 12px 20px;
+  align-items: start;
+}
+.radar-grid .radar-item.has-media {
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: 10px 16px;
+}
+.radar-media {
+  margin: 0;
+  width: 100%;
+}
+.radar-media a {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 5px;
+  overflow: hidden;
+  background: #e8e4d3;
+  outline: 1px solid oklch(0 0 0 / 0.1);
+  outline-offset: -1px;
+}
+.radar-media img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.radar-body {
+  display: flex;
+  flex-direction: column;
   gap: 8px;
+  min-width: 0;
 }
 .radar-item[hidden] {
   display: none;
@@ -805,8 +886,13 @@ details summary {
   .cards,
   .all,
   .topics,
-  .radar-grid {
+  .radar-grid,
+  .radar-item.has-media,
+  .radar-grid .radar-item.has-media {
     grid-template-columns: 1fr;
+  }
+  .listing-media {
+    flex-basis: 96px;
   }
   .issuebar {
     min-height: 58px;

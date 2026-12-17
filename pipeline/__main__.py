@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from .collect import Web, collect
-from .editor import enrich, newsletter, report, write
+from .editor import compose_edition, enrich, newsletter, report, write
 from .publish import publish
 from .store import config, connect
 
@@ -13,11 +13,12 @@ from .store import config, connect
 def main():
     parser = argparse.ArgumentParser(description="En clar · eines de redacció")
     parser.add_argument(
-        "action", choices=["collect", "draft", "email", "enrich", "publish", "status"]
+        "action", choices=["collect", "compose", "draft", "email", "enrich", "publish", "status"]
     )
     parser.add_argument("town")
     parser.add_argument("--month")
     parser.add_argument("--ocr", action="store_true")
+    parser.add_argument("--force", action="store_true")
     args = parser.parse_args()
     town = args.town
     cfg = config(town)
@@ -51,6 +52,11 @@ def main():
                 count,
                 "novetats públiques",
                 "(actualitzat)" if changed else "(sense canvis)",
+            )
+        elif args.action == "compose":
+            edition, outcome, target = compose_edition(db, town, month, force=args.force)
+            print(
+                f"{target} ({len(edition['articles'])} articles, model {outcome.provider}/{outcome.model})"
             )
         elif args.action == "draft":
             candidates = []

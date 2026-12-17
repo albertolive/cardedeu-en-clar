@@ -32,7 +32,7 @@ const link = town.base + 'edicions/' + issue.key + '/';
 </div>
 <div class="front">
   <article class="lead">
-    <Art art={lead.art} large />
+    <Art item={lead} large />
     <small>
       {lead.section} <span>El tema del mes</span>
     </small>
@@ -63,7 +63,7 @@ const link = town.base + 'edicions/' + issue.key + '/';
 <div class="cards">
   {rest.slice(0, 3).map((item) => (
     <article class="card">
-      <Art art={item.art} />
+      <Art item={item} />
       <small>{item.section}</small>
       <h3>
         <a href={town.base + 'articles/' + item.key + '/'}>{item.title}</a>
