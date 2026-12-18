@@ -10,6 +10,12 @@ from urllib.parse import urlsplit
 from bs4 import BeautifulSoup
 from defusedxml.ElementTree import parse
 
+
+def origin(parts):
+    default_port = {"http": 80, "https": 443}.get(parts.scheme)
+    return parts.scheme, parts.hostname, parts.port if parts.port is not None else default_port
+
+
 root = Path("dist")
 site_url = os.environ.get("SITE_URL", "").strip()
 configured = bool(site_url or list(root.glob("*/rss.xml")))
@@ -103,7 +109,9 @@ for town_file in sorted(Path("municipis").glob("*/municipi.json")):
             assert dst.path == dated_path, (town, canonical)
             if site_url:
                 site = urlsplit(site_url)
-                assert (dst.scheme, dst.netloc) == (site.scheme, site.netloc), (town, canonical)
+                assert (
+                    dst.username is None and dst.password is None and origin(dst) == origin(site)
+                ), (town, "origen canònic diferent de SITE_URL", canonical)
         else:
             assert not canonical, (town, "URL canònica sense SITE_URL", canonical)
     official = {

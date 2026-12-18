@@ -56,7 +56,7 @@ with TemporaryDirectory(prefix="vila-", dir="municipis") as fixture:
                     }
                 )
             )
-        site_env = {**os.environ, "SITE_URL": "https://example.invalid"}
+        site_env = {**os.environ, "SITE_URL": "https://EXAMPLE.INVALID:443"}
         with TemporaryDirectory(prefix=".ignored-review-", dir="municipis") as hidden:
             (Path(hidden) / "municipi.json").write_text("intentionally not a municipality")
             subprocess.run(["npm", "run", "build"], check=True, env=site_env)
@@ -67,14 +67,26 @@ with TemporaryDirectory(prefix="vila-", dir="municipis") as fixture:
             canonical = re.search(r'<link rel="canonical"[^>]*>', complete)
             assert canonical, "El build configurat ha de generar la canònica de la vila"
             try:
-                for replacement in ("", canonical[0] * 2):
+                for replacement, message in (
+                    ("", "cal una única URL canònica"),
+                    (canonical[0] * 2, "cal una única URL canònica"),
+                    (
+                        canonical[0].replace("//example.invalid", "//other.invalid"),
+                        "origen canònic diferent de SITE_URL",
+                    ),
+                    (
+                        canonical[0].replace("//example.invalid", "//example.invalid:444"),
+                        "origen canònic diferent de SITE_URL",
+                    ),
+                ):
+                    assert replacement != canonical[0], replacement
                     front.write_text(
                         complete[: canonical.start()] + replacement + complete[canonical.end() :]
                     )
                     result = subprocess.run(
                         validator, check=False, env=site_env, capture_output=True, text=True
                     )
-                    assert result.returncode and "cal una única URL canònica" in result.stderr
+                    assert result.returncode and message in result.stderr, result.stderr
             finally:
                 front.write_text(complete)
         data = Path("dist") / temp.name

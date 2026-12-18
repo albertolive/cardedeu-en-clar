@@ -17,16 +17,19 @@ El primer dia de cada mes a les **07:05 UTC** GitHub Actions intenta generar el 
 - **Preflight del flux real:** a la branca de confiança, l’acció manual «Informe mensual privat» (mes opcional) consulta dades i el proveïdor real configurat, però **no envia** cap correu ni puja cap fitxer. Pot consumir quota del model. Sense aquestes credencials no es pot validar aquest tram en viu.
 - El cron adjunta l’HTML de l’edició per llegir i el JSON d’integritat amb mes, municipi, estat de cobertura i sumes SHA-256. No hi adjunta `evidence.json`, ni la previsualització tècnica, ni les sortides JSON del redactor. El dossier brut es llegeix només dins del runner per comprovar que l’edició correspon als documents previstos. Per verificar les cites, segueix els enllaços oficials de l’HTML. La cobertura incompleta s’identifica com a tal. Un dossier sense redacció vàlida no és una edició.
 - El workflow té `contents: read`, no fa push/deploy i no desa el directori privat com a artifact o cache. Una fallada de dossier/redacció manté el workflow en vermell i, si hi ha una ruta SMTP configurada i aprovada, prova un avís genèric sense dades. Una fallada del mateix SMTP no es pot comunicar per aquest canal.
-- «Acceptat per SMTP» **no acredita recepció**. Confirma el primer correu a la bústia. Si el servidor ha acceptat el missatge però la connexió s’ha perdut, no se sap si arribarà: no hi ha reenviament automàtic. Un reintent d’una execució programada s’atura per no duplicar-lo. El mantenidor comprova primer la bústia i el registre del proveïdor; si confirma que no ha arribat, ha de regenerar **en privat** el dossier i la redacció en un directori nou, i només llavors usar expressament `python -m pipeline.private_delivery prepare <vila> <mes> <directori-dossier> --send`. No es conserva cap còpia al runner per a un reenviament posterior.
+- «Acceptat per SMTP» **no acredita recepció**. Confirma el primer correu a la bústia. Si el servidor ha acceptat el missatge però la connexió s’ha perdut, no se sap si arribarà: no hi ha reenviament automàtic. Un reintent d’una execució programada s’atura per no duplicar-lo. El mantenidor comprova primer la bústia i el registre del proveïdor; si confirma que no ha arribat, ha de regenerar **en privat** el dossier i la redacció en un directori nou, i només llavors usar expressament `uv run --frozen python -m pipeline.private_delivery prepare <vila> <mes> <directori-dossier> --send`. No es conserva cap còpia al runner per a un reenviament posterior.
   Per regenerar un mes que no s’ha rebut, en un entorn privat amb la política i
   les credencials aprovades, executa els tres passos en ordre. La tercera ordre
   és l’única que envia correu:
 
 ```sh
 umask 077
-  python -m pipeline.evidence <vila> --month <mes> --output var/private/<vila>/reintent-<mes>
-  python -m pipeline.evidence_writer var/private/<vila>/reintent-<mes>/evidence.json --out-dir var/private/<vila>/reintent-<mes>/redaccio
-  python -m pipeline.private_delivery prepare <vila> <mes> var/private/<vila>/reintent-<mes> --send
+vila=cardedeu
+mes=2027-01 # Canvia’l pel mes que vols regenerar.
+directori="var/private/$vila/reintent-$mes-$(date +%Y%m%d-%H%M%S)"
+uv run --frozen python -m pipeline.evidence "$vila" --month "$mes" --output "$directori"
+uv run --frozen python -m pipeline.evidence_writer "$directori/evidence.json" --out-dir "$directori/redaccio"
+uv run --frozen python -m pipeline.private_delivery prepare "$vila" "$mes" "$directori" --send
 ```
 
 
