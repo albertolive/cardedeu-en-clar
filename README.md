@@ -55,6 +55,10 @@ uv run --frozen python -m pipeline.evidence cardedeu --month 2027-01 --output va
    - **Cloudflare Workers AI** (`AI_TOKEN` + `CF_ACCOUNT_ID`, 10.000 neurones gratuïtes/dia): `@cf/qwen/qwen3.8-27b` → `@cf/openai/gpt-oss-120b` → `@cf/google/gemma-4-26b-a4b-it` → `@cf/qwen/qwen3-30b-a3b-fp8`.
    - També es pot fixar `AI_PROVIDER` i/o `AI_MODEL`. Per a `enrich` cal `ENABLE_AI=yes` (límit de 8 crides UTC al dia i validació estricta de cita literal).
 
+## Laboratori privat: el debat aporta informació fiable?
+
+[Protocol aparellat i ordres](docs/avaluacio-aparellada.md) · [Primera prova i límits](docs/pilot-ple-resultats.md). És opcional: no activa transcripcions ni canvia el butlletí publicat.
+
 ## Automatització i allotjament
 
 - `.github/workflows/check.yml`: executa Ruff, `astro check`, proves unitàries, prova de dos municipis, compilació i verificació completa d’HTML, SEO, capçaleres, enllaços, imatges, RSS i sitemap.
