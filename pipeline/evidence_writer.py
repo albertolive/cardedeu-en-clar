@@ -361,7 +361,7 @@ _COVERAGE_LABELS = {
     "privacy_excluded_document": "Documents exclosos per privadesa",
     "privacy_excluded_page": "Pàgines excloses per privadesa",
     "privacy_excluded_block": "Fragments exclosos per privadesa",
-    "privacy_parent_attachments_not_reviewed": "Avisos exclosos amb annexos no revisats",
+    "privacy_parent_attachments_not_reviewed": "No hem seguit els annexos des dels avisos exclosos",
     "page_limit": "Pàgina fora del límit de lectura",
     "pdf_pages_not_selected": "PDF amb pàgines no incloses al dossier de redacció",
     "pdf_native_layer_unverified": "PDF llegit per la capa de text; imatges no verificades",

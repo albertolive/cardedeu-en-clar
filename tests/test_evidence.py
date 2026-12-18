@@ -235,16 +235,32 @@ class EvidenceTests(unittest.TestCase):
         settings = {"name": "Cardedeu", "timezone": "Europe/Madrid", "feeds": []}
         snapshots = [{"url": PDF, "published": day, "title": "Annex", "seen": NOW, "digest": "1"}]
         budget = OcrBudget()
+        captures = {}
         with patch("pipeline.evidence.read_pdf", side_effect=pages) as read:
             docs, parts, coverage = collect_evidence(
-                settings, MONTH, fetch, snapshots=snapshots, ocr_budget=budget, captured_at=NOW
+                settings,
+                MONTH,
+                fetch,
+                snapshots=snapshots,
+                ocr_budget=budget,
+                captured_at=NOW,
+                pdf_captures=captures,
             )
             later_docs, later_parts, later_coverage = collect_history(
-                settings, MONTH, fetch, [topic], NOW, False, "cat", docs, budget
+                settings,
+                MONTH,
+                fetch,
+                [topic],
+                NOW,
+                False,
+                "cat",
+                docs,
+                budget,
+                pdf_captures=captures,
             )
         docs, parts = merge_history_evidence(docs, parts, later_docs, later_parts)
-        self.assertEqual({doc["url"] for doc in docs}, {PDF, changed, other, HISTORY})
-        self.assertEqual({p.url for p in parts}, {PDF, changed, other, HISTORY})
+        self.assertEqual({doc["url"] for doc in docs}, {PDF, alias, changed, other, HISTORY})
+        self.assertEqual({p.url for p in parts}, {PDF, alias, changed, other, HISTORY})
         self.assertEqual(
             [call.args[0] for call in read.call_args_list],
             [same_bytes, different_bytes, same_bytes],
@@ -257,6 +273,170 @@ class EvidenceTests(unittest.TestCase):
             ),
             3,
         )
+        preview = build_preview(
+            "cardedeu", MONTH, docs, parts, coverage + later_coverage, captured_at=NOW
+        )
+        self.assertEqual(
+            len(
+                [
+                    row
+                    for row in preview["coverage"]
+                    if row["issue"] == "pdf_native_layer_unverified"
+                ]
+            ),
+            3,
+        )
+
+    def test_pdf_alias_approval_and_publication_are_independent_of_ingest_order(self):
+        from pipeline.evidence_writer import allowed_source_rules, source_index
+
+        unapproved = OFFICIAL + "/media/unknown-annex.pdf"
+        approved = OFFICIAL + "/media/approved-annex.pdf"
+        final = OFFICIAL + "/media/final-annex.pdf"
+        day = "2026-12-19"
+
+        def fetch(_):
+            return b"%PDF-1.6 same capture"
+
+        fetch.effective_urls = {unapproved: final, approved: final}
+        dates = {unapproved: None, approved: day}
+        text = "Informació pública contrastada del centre durant el desembre."
+        rules = allowed_source_rules(json.dumps([approved, final]))
+        settings = {"name": "Cardedeu", "timezone": "Europe/Madrid", "feeds": []}
+
+        for order in ((unapproved, approved), (approved, unapproved)):
+            with self.subTest(order=order):
+                snapshots = [
+                    {
+                        "url": url,
+                        "published": dates[url],
+                        "title": "Annex públic",
+                        "seen": NOW,
+                        "digest": "1",
+                    }
+                    for url in order
+                ]
+                with patch(
+                    "pipeline.evidence.read_pdf",
+                    return_value=[
+                        (1, text, "native"),
+                        (2, "Llista provisional de persones admeses", "native"),
+                    ],
+                ) as read:
+                    docs, parts, coverage = collect_evidence(
+                        settings, MONTH, fetch, snapshots=snapshots, captured_at=NOW
+                    )
+                self.assertEqual({doc["url"]: doc["published"] for doc in docs}, dates)
+                read.assert_called_once()
+                self.assertIn({"issue": "privacy_excluded_page", "count": 1}, coverage)
+                preview = build_preview("cardedeu", MONTH, docs, parts, coverage, captured_at=NOW)
+                accepted, omitted = source_index(preview, rules=rules, require_effective_url=True)
+                self.assertEqual(
+                    [(p.url, period) for p, period, _, _ in accepted.values()],
+                    [(approved, "current")],
+                )
+                self.assertEqual(omitted["unapproved_source"], 1)
+
+    def test_later_privacy_exclusion_cleans_all_observed_aliases_and_keeps_independent_child(self):
+        primary = OFFICIAL + "/media/source-a.pdf"
+        secondary = OFFICIAL + "/media/source-b.pdf"
+        final = OFFICIAL + "/media/final-private-source.pdf"
+        excluded = OFFICIAL + "/media/source-c.pdf"
+        day = "2026-12-19"
+        term = "servei municipal del barri"
+        marker = "Llista provisional de persones admeses: PRIVATE-SOURCE-MARKER"
+        replies = {
+            primary: b"%PDF-1.6 same capture",
+            secondary: b"%PDF-1.6 same capture",
+            excluded: b"%PDF-1.6 same capture",
+            PDF: b"%PDF-1.6 independent annex",
+            HISTORY: page(
+                "Acord anterior",
+                "2024-06-02",
+                f"<p>Aquest avís oficial permet consultar els antecedents del servei.</p>"
+                f'<a href="{excluded}">{marker}</a>',
+            ),
+            search_url(term): f'<a href="{HISTORY}"><span class="title">Acord</span></a>'.encode(),
+        }
+
+        def fetch(url):
+            return replies[url]
+
+        fetch.effective_urls = {url: final for url in (primary, secondary, excluded)}
+        snapshots = [
+            {
+                "url": url,
+                "published": day,
+                "title": "Annex públic",
+                "parent": parent,
+                "seen": NOW,
+                "digest": "1",
+            }
+            for url, parent in ((primary, None), (secondary, None), (PDF, secondary))
+        ]
+        settings = {"name": "Cardedeu", "timezone": "Europe/Madrid", "feeds": []}
+        blocked, aliases, captures = set(), set(), {}
+        budget = OcrBudget()
+        with patch(
+            "pipeline.evidence.read_pdf",
+            return_value=[
+                (1, "Informació pública contrastada del centre durant el desembre.", "native")
+            ],
+        ) as read:
+            docs, parts, coverage = collect_evidence(
+                settings,
+                MONTH,
+                fetch,
+                snapshots=snapshots,
+                captured_at=NOW,
+                excluded_urls=blocked,
+                pdf_captures=captures,
+                resolved_aliases=aliases,
+                ocr_budget=budget,
+            )
+            later_docs, later_parts, later_coverage = collect_history(
+                settings,
+                MONTH,
+                fetch,
+                [term],
+                NOW,
+                False,
+                "cat",
+                docs,
+                budget,
+                excluded_urls=blocked,
+                pdf_captures=captures,
+                resolved_aliases=aliases,
+            )
+        self.assertEqual(read.call_count, 2)
+        self.assertEqual(aliases, {(primary, final), (secondary, final), (excluded, final)})
+        for has_alias_record in (True, False):
+            with self.subTest(has_alias_record=has_alias_record):
+                # An observed redirect must still sanitize parent references even if
+                # that alias's record didn't survive source extraction.
+                source_docs = [dict(d) for d in docs if has_alias_record or d["url"] != secondary]
+                cleaned, chosen = merge_history_evidence(
+                    source_docs,
+                    parts,
+                    later_docs,
+                    later_parts,
+                    excluded_urls=blocked.copy(),
+                    resolved_aliases=aliases,
+                )
+                retained = {d["url"]: d for d in cleaned}
+                self.assertEqual(set(retained), {PDF, HISTORY})
+                self.assertIsNone(retained[PDF]["parent"])
+                self.assertTrue(retained[PDF]["is_attachment"])
+                self.assertEqual(retained[PDF]["relation_date"], "parent_date")
+                self.assertEqual(retained[PDF]["published"], day)
+                self.assertEqual({p.url for p in chosen}, {PDF, HISTORY})
+                preview = build_preview(
+                    "cardedeu", MONTH, cleaned, chosen, coverage + later_coverage, captured_at=NOW
+                )
+                for channel in (json.dumps(preview), render_preview(preview)):
+                    for url in (primary, secondary, final, excluded):
+                        self.assertNotIn(url, channel)
+                    self.assertNotIn(marker, channel)
 
     def test_document_limit_counts_distinct_pending_eligible_urls(self):
         excluded = OFFICIAL + "/media/excluded.pdf"

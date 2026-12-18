@@ -495,15 +495,16 @@ def html_passages(raw, url):
     return title, prose or list(chunks(flat))
 
 
-def _without_excluded_sources(documents, passages, excluded_urls):
+def _without_excluded_sources(documents, passages, excluded_urls, resolved_aliases=None):
     if not excluded_urls:
         return documents, passages
     # Propagate exclusions through already observed redirect aliases before discarding them.
+    redirects = set(resolved_aliases or ())
+    redirects.update((doc["url"], doc.get("effective_url") or doc["url"]) for doc in documents)
     size = 0
     while size != len(excluded_urls):
         size = len(excluded_urls)
-        for doc in documents:
-            url, final = doc["url"], doc.get("effective_url") or doc["url"]
+        for url, final in redirects:
             if url in excluded_urls or final in excluded_urls:
                 excluded_urls.update((url, final))
     kept = [doc for doc in documents if doc["url"] not in excluded_urls]
@@ -531,9 +532,11 @@ def collect_evidence(
     ocr_budget=None,
     excluded_urls=None,
     skip_urls=frozenset(),
-    skip_pdf_captures=frozenset(),
+    pdf_captures=None,
+    resolved_aliases=None,
 ):
-    pdf_captures = set(skip_pdf_captures)
+    pdf_captures = pdf_captures if pdf_captures is not None else {}
+    resolved_aliases = resolved_aliases if resolved_aliases is not None else set()
     ocr_budget = ocr_budget if ocr_budget is not None else OcrBudget()
     captured = captured_at or datetime.now(UTC).isoformat()
     coverage, documents, passages = [], [], []
@@ -584,6 +587,8 @@ def collect_evidence(
         try:
             raw = fetch(url)
             effective = getattr(fetch, "effective_urls", {}).get(url, url)
+            if effective != url:
+                resolved_aliases.add((url, effective))
             if effective in excluded_urls:
                 excluded_urls.add(url)
                 continue
@@ -593,39 +598,40 @@ def collect_evidence(
             start = len(passages)
             filtered = False
             if b"%PDF-" in raw[:1024]:
-                pages = []
                 title = label or urlsplit(url).path.rsplit("/", 1)[-1]
                 if not is_public(title):
                     privacy["privacy_excluded_document"] += 1
                     excluded_urls.update((url, effective))
                     continue
-                # A redirect alias can repeat the same snapshot. Keep new bytes and the
-                # same bytes under a different official final URL as distinct captures.
+                # Share verified extraction and page quality, not a notice's URL/date.
                 capture = (effective, digest)
-                if capture in pdf_captures:
-                    continue
+                if capture not in pdf_captures:
+                    extracted = []
+                    for n, text, how in read_pdf(
+                        raw,
+                        ocr=ocr,
+                        max_pages=max_pages,
+                        language=language,
+                        budget=ocr_budget,
+                    ):
+                        if text and not is_public(text):
+                            privacy["privacy_excluded_page"] += 1
+                            filtered = True
+                            continue
+                        if not text:
+                            document_coverage.append({"url": url, "page": n, "issue": how})
+                        extracted.append((n, tuple(chunks(text)), how))
+                    if filtered and not any(parts for _, parts, _ in extracted):
+                        excluded_urls.update((url, effective))
+                        continue
+                    pdf_captures[capture] = extracted
                 if not pub:
                     document_coverage.append({"url": url, "issue": "publication_date_unknown"})
-                for n, text, how in read_pdf(
-                    raw,
-                    ocr=ocr,
-                    max_pages=max_pages,
-                    language=language,
-                    budget=ocr_budget,
-                ):
-                    if text and not is_public(text):
-                        privacy["privacy_excluded_page"] += 1
-                        filtered = True
-                        continue
+                pages = []
+                for n, parts, how in pdf_captures[capture]:
                     pages.append({"page": n, "method": how})
-                    if not text:
-                        document_coverage.append({"url": url, "page": n, "issue": how})
-                    for part in chunks(text):
+                    for part in parts:
                         passages.append(Passage(url, title, captured, digest, part, n, pub, how))
-                if filtered and len(passages) == start:
-                    excluded_urls.update((url, effective))
-                    continue
-                pdf_captures.add(capture)
             else:
                 if urlsplit(url).path.lower().endswith(".pdf"):
                     raise ValueError("La resposta no era un PDF")
@@ -720,7 +726,9 @@ def collect_evidence(
                 # The daily database deliberately stores an excerpt, not the complete
                 # source. Never feed an unreadable or unverifiable excerpt to redaction.
                 coverage.append({"url": url, "issue": "ledger_excerpt_not_full_source"})
-    documents, passages = _without_excluded_sources(documents, passages, excluded_urls)
+    documents, passages = _without_excluded_sources(
+        documents, passages, excluded_urls, resolved_aliases
+    )
     pending = {entry[0] for entry in queued} - visited - skip_urls - excluded_urls
     if pending:
         coverage.append({"issue": "document_limit", "remaining": len(pending)})
@@ -739,7 +747,19 @@ def collect_evidence(
 
 
 def collect_history(
-    cfg, month, fetch, aliases, captured, ocr, language, known, ocr_budget, *, excluded_urls=None
+    cfg,
+    month,
+    fetch,
+    aliases,
+    captured,
+    ocr,
+    language,
+    known,
+    ocr_budget,
+    *,
+    excluded_urls=None,
+    pdf_captures=None,
+    resolved_aliases=None,
 ):
     seeds, limited, known_urls = [], [], {doc["url"] for doc in known}
     for alias in aliases:
@@ -766,17 +786,20 @@ def collect_history(
         excluded_urls=excluded_urls,
         # Also deduplicate attachments discovered while traversing newly found notices.
         skip_urls=known_urls,
-        skip_pdf_captures={
-            (doc["effective_url"], doc["sha256"])
-            for doc in known
-            if doc.get("effective_url") and doc.get("sha256")
-        },
+        pdf_captures=pdf_captures,
+        resolved_aliases=resolved_aliases,
     )
     return docs, passages, [*limited, *coverage]
 
 
 def merge_history_evidence(
-    documents, passages, history_documents, history_passages, *, excluded_urls=None
+    documents,
+    passages,
+    history_documents,
+    history_passages,
+    *,
+    excluded_urls=None,
+    resolved_aliases=None,
 ):
     """Keep provenance from the primary collection when search re-finds a document."""
     known = {doc["url"] for doc in documents}
@@ -787,6 +810,7 @@ def merge_history_evidence(
         merged,
         [*passages, *(part for part in history_passages if part.url in novel)],
         excluded_urls,
+        resolved_aliases,
     )
 
 
@@ -998,9 +1022,16 @@ def build_preview(town, month, documents, selected, coverage, *, captured_at, su
         "privacy_parent_attachments_not_reviewed",
     }
     selected_native = {p.url for p in selected if p.page and p.method == "native"}
+    native_captures = {}
+    for doc in documents:
+        url = doc["url"]
+        if url in selected_native and doc.get("pages"):
+            native_captures.setdefault(
+                (doc.get("effective_url") or url, doc.get("sha256") or url), url
+            )
     pdf_limits = [
         {"url": url, "issue": "pdf_native_layer_unverified"}
-        for url in sorted(selected_native & {doc["url"] for doc in documents if doc.get("pages")})
+        for url in sorted(native_captures.values())
     ]
     coverage = [
         {**item, "kind": "scope_limit" if item["issue"] in scope_codes else "incident"}
@@ -1129,6 +1160,7 @@ def main(argv=None):
     web = OfficialWeb()
     ocr_budget = OcrBudget()
     excluded_urls = set()  # Per-run privacy bookkeeping, never part of the dossier.
+    pdf_captures, resolved_aliases = {}, set()
     try:
         settings = config(args.town)
         docs, passages, coverage = collect_evidence(
@@ -1143,6 +1175,8 @@ def main(argv=None):
             snapshots=snapshots,
             ocr_budget=ocr_budget,
             excluded_urls=excluded_urls,
+            pdf_captures=pdf_captures,
+            resolved_aliases=resolved_aliases,
         )
         if month_wide:
             aliases = suggest_dossiers(docs, args.month)
@@ -1158,9 +1192,16 @@ def main(argv=None):
                     docs,
                     ocr_budget,
                     excluded_urls=excluded_urls,
+                    pdf_captures=pdf_captures,
+                    resolved_aliases=resolved_aliases,
                 )
                 docs, passages = merge_history_evidence(
-                    docs, passages, extras[0], extras[1], excluded_urls=excluded_urls
+                    docs,
+                    passages,
+                    extras[0],
+                    extras[1],
+                    excluded_urls=excluded_urls,
+                    resolved_aliases=resolved_aliases,
                 )
                 coverage.extend(extras[2])
                 args.dossier = aliases
