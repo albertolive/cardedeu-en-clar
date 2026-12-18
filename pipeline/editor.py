@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, ConfigDict, Field
 
 from .collect import is_reusable_image
+from .evidence import private_write
 from .llm import DEFAULT_CHAIN, LLMQuotaExceeded, complete_json, extract_json_model
 from .store import VAR, config, town_dir
 from .taxonomy import SECTIONS, classify, clean_title, is_public, norm
@@ -580,7 +581,7 @@ def compose_edition(db, town: str, month: str, *, caller=None, force: bool = Fal
         "articles": articles,
     }
     target.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
-    target.write_text(json.dumps(edition, ensure_ascii=False, indent=2) + "\n")
+    private_write(target, json.dumps(edition, ensure_ascii=False, indent=2) + "\n")
 
     errors = db.execute(
         "SELECT url, error FROM checks WHERE town=? AND error IS NOT NULL", town

@@ -5,9 +5,11 @@ import tempfile
 import unittest
 from pathlib import Path
 from subprocess import CompletedProcess
+from unittest.mock import patch
 
 from pipeline.evidence import (
     CitedText,
+    OcrBudget,
     Passage,
     SuggestedClaims,
     build_preview,
@@ -114,7 +116,7 @@ class EvidenceTests(unittest.TestCase):
         )
         self.assertEqual({p.url for p in results}, {SEED, DISTRACTOR})
         gaps = []
-        selected_passages(
+        budgeted, _ = selected_passages(
             values,
             ["observatori del torrent"],
             MONTH,
@@ -123,6 +125,7 @@ class EvidenceTests(unittest.TestCase):
             coverage=gaps,
         )
         self.assertEqual(gaps, [{"issue": "monthly_editorial_budget", "remaining": 1}])
+        self.assertEqual({p.url for p in budgeted}, {SEED})
 
     def test_ledger_excerpt_for_broken_source_is_not_sent_as_evidence(self):
         snapshot = {
@@ -194,7 +197,10 @@ class EvidenceTests(unittest.TestCase):
                     "INSERT INTO versions VALUES "
                     "('cardedeu','late','2026-12-30','2027-01-01','h','late',null,'text',1),"
                     "('cardedeu','old','2026-11-30','2026-12-01','h','old',null,'text',1),"
-                    "('cardedeu','unknown',NULL,'2026-12-31','h','unknown',null,'text',1);"
+                    "('cardedeu','unknown',NULL,'2026-12-31','h','unknown',null,'text',1),"
+                    "('cardedeu','old-unknown',NULL,'2026-11-20','h','older',null,'text',1),"
+                    "('cardedeu','old-unknown',NULL,'2026-12-15','h','changed',null,'text',2),"
+                    "('cardedeu','late','2026-12-15','2027-01-02','h','corrected',null,'text',2);"
                 )
 
             def execute(self, query, *params):
@@ -205,6 +211,9 @@ class EvidenceTests(unittest.TestCase):
             rows, too_many = inventory(db, "cardedeu", MONTH)
             self.assertEqual({x["url"] for x in rows}, {"late", "unknown"})
             self.assertFalse(too_many)
+            self.assertEqual(
+                next(row for row in rows if row["url"] == "late")["title"], "corrected"
+            )
         finally:
             db.db.close()
 
@@ -215,6 +224,45 @@ class EvidenceTests(unittest.TestCase):
             )
         )
         self.assertEqual(published_html(page("Title", "2026-12-31", "<p>Text</p>")), "2026-12-31")
+
+    def test_deadline_is_not_an_implicit_publication_date(self):
+        raw = (
+            b'<main><time datetime="2027-01-12">Termini</time>'
+            b'<time itemprop="datePublished" datetime="2026-12-30">Publicat</time></main>'
+        )
+        self.assertEqual(published_html(raw), "2026-12-30")
+        self.assertIsNone(
+            published_html(b'<main><time datetime="2027-01-12">Termini</time></main>')
+        )
+
+    def test_global_ocr_budget_applies_across_documents(self):
+        native = ("text only available after OCR " * 7).encode()
+        budget = OcrBudget(pages_remaining=1)
+
+        def runner(cmd, **_kwargs):
+            return CompletedProcess(cmd, 0, stdout=native if cmd[0] == "tesseract" else b"")
+
+        first = list(read_pdf(b"%PDF-1.6", runner=runner, budget=budget))
+        second = list(read_pdf(b"%PDF-1.6", runner=runner, budget=budget))
+        self.assertEqual(first[0][2], "ocr")
+        self.assertEqual(second, [(1, "", "ocr_budget")])
+
+    def test_existing_private_directory_is_tightened(self):
+        with tempfile.TemporaryDirectory() as work:
+            scratch = Path(work)
+            dst = scratch / "private/cardedeu"
+            dst.mkdir(mode=0o755, parents=True)
+            with patch("pipeline.evidence.VAR", scratch):
+                self.assertEqual(private_directory(dst), dst)
+                self.assertEqual(dst.stat().st_mode & 0o777, 0o700)
+
+    def test_additional_pdf_pages_are_reported_if_not_selected(self):
+        first = Passage(PDF, "Article", NOW, "a" * 64, "First page", 1, "2026-12-17", "native")
+        last = Passage(PDF, "Article", NOW, "a" * 64, "Later page", 40, "2026-12-17", "native")
+        coverage = []
+        selected, _ = selected_passages([first, last], [], MONTH, coverage=coverage)
+        self.assertEqual(selected, [first])
+        self.assertEqual(coverage, [{"url": PDF, "pages": [40], "issue": "pdf_pages_not_selected"}])
 
     def test_pdf_ocr_passes_twenty_and_reports_technical_gaps(self):
         native = ("text from the native layer " * 7).encode()

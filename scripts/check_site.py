@@ -2,6 +2,7 @@
 
 import itertools
 import json
+import os
 import re
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -10,6 +11,8 @@ from bs4 import BeautifulSoup
 from defusedxml.ElementTree import parse
 
 root = Path("dist")
+site_url = os.environ.get("SITE_URL", "").strip()
+configured = bool(site_url or list(root.glob("*/rss.xml")))
 pages = sorted(root.rglob("*.html"))
 assert pages and (root / "index.html").exists(), "Falta dist/index.html"
 assert (root / "robots.txt").is_file(), "Falta dist/robots.txt"
@@ -63,6 +66,8 @@ for file in pages:
 for town_file in sorted(Path("municipis").glob("*/municipi.json")):
     folder = town_file.parent
     town = folder.name
+    if town.startswith("."):
+        continue  # Match src/lib/catalog.ts: hidden directories aren't municipalities.
     editions = sorted(
         ((f.stem, json.loads(f.read_text())) for f in (folder / "edicions").glob("*.json")),
         key=lambda e: e[1]["date"],
@@ -91,9 +96,16 @@ for town_file in sorted(Path("municipis").glob("*/municipi.json")):
             ], (town, article["slug"])
         pdfs = [a["href"] for a in version.select("main a[download]")]
         assert pdfs == ([latest["pdf"]] if latest["pdf"] else []), (town, pdfs)
-        canonical = version.select_one('link[rel="canonical"]')
-        if canonical:
-            assert urlsplit(canonical["href"]).path == dated_path, (town, canonical)
+        canonical = version.select('link[rel~="canonical"]')
+        if configured:
+            assert len(canonical) == 1, (town, "cal una única URL canònica", canonical)
+            dst = urlsplit(canonical[0].get("href", ""))
+            assert dst.path == dated_path, (town, canonical)
+            if site_url:
+                site = urlsplit(site_url)
+                assert (dst.scheme, dst.netloc) == (site.scheme, site.netloc), (town, canonical)
+        else:
+            assert not canonical, (town, "URL canònica sense SITE_URL", canonical)
     official = {
         d["url"] for d in json.loads((folder / "terminis.json").read_text()) if d.get("actionable")
     }

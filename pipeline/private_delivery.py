@@ -13,7 +13,10 @@ from email.headerregistry import Address
 from email.message import EmailMessage
 from email.utils import formatdate
 from pathlib import Path
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
+
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StringConstraints, model_validator
 
 from .store import config, town_dir
 
@@ -27,6 +30,7 @@ class ReviewError(ValueError):
 
 def resolve_month(town, value="", today=None):
     timezone = ZoneInfo(config(town)["timezone"])
+    value = value.strip()
     if not value:
         today = today or datetime.now(timezone).date()
         return (today.replace(day=1) - timedelta(days=1)).isoformat()[:7]
@@ -164,6 +168,79 @@ def send(town, month, html, status, *, manifest=None, context=None):
         server.send_message(message, from_addr=cfg["FROM"], to_addrs=[cfg["TO"]])
 
 
+def _unique_pairs(pairs):
+    item = {}
+    for key, value in pairs:
+        if key in item:
+            raise ValueError("JSON object key repeated")
+        item[key] = value
+    return item
+
+
+class _PublicRecord(BaseModel):
+    # Astro strips unknown properties; reject them here rather than copying private data.
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+_Nonempty = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+_Slug = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")]
+_Pdf = Annotated[str, StringConstraints(pattern=r"^/pdf/[a-zA-Z0-9_-]+\.pdf$")]
+
+
+class _PublicSource(_PublicRecord):
+    label: _Nonempty
+    url: HttpUrl
+
+    @model_validator(mode="after")
+    def https_only(self):
+        if self.url.scheme != "https" or self.url.username or self.url.password:
+            raise ValueError("HTTPS source required")
+        return self
+
+
+class _PublicArticle(_PublicRecord):
+    slug: _Slug
+    title: _Nonempty
+    topic: _Nonempty
+    section: _Nonempty
+    summary: _Nonempty
+    paragraphs: list[_Nonempty] = Field(min_length=1)
+    follow: _Nonempty
+    sources: list[_PublicSource] = Field(min_length=1)
+    art: Literal["vila", "parc", "escola", "diners"] | None
+    image: HttpUrl | None = None
+    imageAlt: str | None = None
+    imageCredit: str | None = None
+
+    @model_validator(mode="after")
+    def image_credit_required(self):
+        if self.image and (
+            self.image.scheme != "https"
+            or self.image.username
+            or self.image.password
+            or not (self.imageCredit or "").strip()
+        ):
+            raise ValueError("HTTPS image and credit required")
+        return self
+
+
+class _PublicEdition(_PublicRecord):
+    date: Annotated[str, StringConstraints(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")]
+    number: _Nonempty
+    title: _Nonempty
+    pilot: bool
+    pdf: _Pdf | None
+    articles: list[_PublicArticle] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def logical_dates_and_ids(self):
+        date.fromisoformat(self.date)
+        slugs = {article.slug for article in self.articles}
+        if len(slugs) != len(self.articles):
+            raise ValueError("Repeated article slug")
+        return self
+
+
 def stage_reviewed(town, month, source, approved_digest):
     """Locally copy only the exact human-approved bytes; never commit/push/deploy."""
     source = Path(source)
@@ -171,37 +248,11 @@ def stage_reviewed(town, month, source, approved_digest):
     if hashlib.sha256(raw).hexdigest() != approved_digest:
         raise ReviewError("El resum SHA-256 no coincideix amb els bytes aprovats.")
     try:
-        item = json.loads(raw)
-        # Only data explicitly intended for the public site may cross this gate.
-        # Fail on unnoticed private metadata even if the Astro schema would strip it.
-        if set(item) != {"date", "number", "title", "pilot", "pdf", "articles"}:
-            raise ValueError
-        articles = {
-            "slug",
-            "title",
-            "topic",
-            "section",
-            "summary",
-            "paragraphs",
-            "follow",
-            "sources",
-            "art",
-            "image",
-            "imageAlt",
-            "imageCredit",
-        }
-        for article in item["articles"]:
-            if set(article) - articles or not article["sources"]:
-                raise ValueError
-            if any(set(source) != {"label", "url"} for source in article["sources"]):
-                raise ValueError
-        if (
-            date.fromisoformat(item["date"]).isoformat()[:7] != month
-            or item["pilot"] is not False
-            or not item["articles"]
-            or item.get("status")
-        ):
-            raise ValueError
+        # Validate all bytes, including any earlier duplicate member before parser overwrite.
+        exact = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_pairs)
+        item = _PublicEdition.model_validate(exact)
+        if item.date[:7] != month or item.pilot or item.number == "00":
+            raise ValueError("Public edition month and number required")
     except (ValueError, KeyError, TypeError):
         raise ReviewError("Cal un número públic revisat del mes, no un dossier privat.") from None
     target = town_dir(town) / "edicions" / f"{month}.json"

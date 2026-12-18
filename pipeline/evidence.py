@@ -157,12 +157,16 @@ def search_results(raw, url):
 
 def published_html(raw):
     soup = BeautifulSoup(raw, "html.parser")
-    for tag in soup.select(
+    explicit = soup.select(
         'meta[property="article:published_time"], meta[itemprop="datePublished"], '
-        'time[datetime], time[itemprop="datePublished"], article span.data, article span.date, '
-        "main span.data, main span.date, main p.date, main p.data, "
-        "main div.date, main div.data, main .detall-data, main .published, main .data-publicacio"
-    ):
+        'time[itemprop="datePublished"], main .published, main .data-publicacio'
+    )
+    labelled = soup.select(
+        "article span.data, article span.date, main span.data, main span.date, "
+        "main p.date, main p.data, main div.date, main div.data, main .detall-data"
+    )
+    # A bare <time datetime> may be an event or deadline, not publication metadata.
+    for tag in [*explicit, *labelled]:
         value = tag.get("content") or tag.get("datetime") or tag.get_text(" ", strip=True)
         if re.search(r"actualitz", value, re.IGNORECASE):
             continue
@@ -218,14 +222,34 @@ def chunks(text, size=1200):
         yield " ".join(block)
 
 
-def read_pdf(raw, *, ocr=True, max_pages=500, language="cat", runner=subprocess.run):
+@dataclass
+class OcrBudget:
+    pages_remaining: int = 90
+    deadline: float | None = None
+
+    def __post_init__(self):
+        if self.deadline is None:
+            self.deadline = time.monotonic() + 8 * 60
+
+    def claim(self):
+        if self.pages_remaining <= 0 or self.seconds_left() <= 0:
+            return False
+        self.pages_remaining -= 1
+        return True
+
+    def seconds_left(self):
+        return max(0.0, self.deadline - time.monotonic())
+
+
+def read_pdf(raw, *, ocr=True, max_pages=500, language="cat", runner=subprocess.run, budget=None):
     """Return one record per PDF page, including empty/unreadable and budget overflows."""
+    budget = budget if budget is not None else OcrBudget()
     with tempfile.TemporaryDirectory() as work:
         path = Path(work) / "doc.pdf"
         path.write_bytes(raw)
 
-        def run(*cmd):
-            res = runner(cmd, check=True, timeout=60, capture_output=True)
+        def run(*cmd, timeout=60):
+            res = runner(cmd, check=True, timeout=timeout, capture_output=True)
             return res.stdout.decode("utf-8", errors="replace")
 
         out = run("pdftotext", "-layout", "-enc", "UTF-8", str(path), "-")
@@ -241,6 +265,9 @@ def read_pdf(raw, *, ocr=True, max_pages=500, language="cat", runner=subprocess.
             if not ocr:
                 yield n, "", "needs_ocr"
                 continue
+            if not budget.claim():
+                yield n, "", "ocr_budget"
+                continue
             prefix = str(Path(work) / "scan")
             try:
                 run(
@@ -255,33 +282,59 @@ def read_pdf(raw, *, ocr=True, max_pages=500, language="cat", runner=subprocess.
                     "-png",
                     str(path),
                     prefix,
+                    timeout=min(20, budget.seconds_left()),
                 )
-                scan = clean(run("tesseract", prefix + ".png", "stdout", "-l", language))
+                scan = clean(
+                    run(
+                        "tesseract",
+                        prefix + ".png",
+                        "stdout",
+                        "-l",
+                        language,
+                        timeout=min(20, budget.seconds_left()),
+                    )
+                )
             except (OSError, subprocess.SubprocessError):
                 yield n, "", "ocr_failed"
                 continue
             yield n, scan if len(scan) >= 80 else "", "ocr" if len(scan) >= 80 else "unreadable"
 
 
-def inventory(db, town, month, *, limit=160):
-    """Select by publication date when known; otherwise use first observed revision."""
+def inventory(db, town, month, *, limit=160, timezone="Europe/Madrid"):
+    """Read the latest revision per URL; a correction can move it to a different month."""
+    first_date = date.fromisoformat(month + "-01")
+    start = datetime(first_date.year, first_date.month, 1, tzinfo=ZoneInfo(timezone))
+    after = start.replace(year=start.year + start.month // 12, month=start.month % 12 + 1)
     rows = db.execute(
         """SELECT v.url, v.published, v.seen, v.digest, v.title, v.parent, v.excerpt
            FROM versions v
            WHERE v.town = ?
-             AND (substr(v.published,1,7) = ?
-                  OR (coalesce(v.published, '') = '' AND substr(v.seen,1,7) = ?))
+             AND (
+                 substr(v.published,1,7) = ?
+                 OR (
+                     coalesce(v.published, '') = ''
+                     AND (
+                         SELECT earliest.seen FROM versions earliest
+                         WHERE earliest.town=v.town AND earliest.url=v.url
+                         ORDER BY earliest.revision LIMIT 1
+                     ) >= ?
+                     AND (
+                         SELECT earliest.seen FROM versions earliest
+                         WHERE earliest.town=v.town AND earliest.url=v.url
+                         ORDER BY earliest.revision LIMIT 1
+                     ) < ?
+                 )
+             )
              AND NOT EXISTS (
                  SELECT 1 FROM versions n
                  WHERE n.town=v.town AND n.url=v.url AND n.revision>v.revision
-                   AND (n.published=v.published
-                     OR (n.published IS NULL AND substr(n.seen,1,7)=substr(v.seen,1,7)))
              )
            ORDER BY coalesce(v.published, substr(v.seen,1,10)) DESC, v.url
            LIMIT ?""",
         town,
         month,
-        month,
+        start.astimezone(UTC).isoformat(),
+        after.astimezone(UTC).isoformat(),
         limit + 1,
     )
     return rows[:limit], len(rows) > limit
@@ -306,7 +359,7 @@ def load_inventory(town, month, path):
     else:
         return [], [{"issue": "daily_ledger_unavailable"}]
     try:
-        rows, overflow = inventory(reader, town, month)
+        rows, overflow = inventory(reader, town, month, timezone=config(town)["timezone"])
         return rows, [{"issue": "ledger_limit"}] if overflow else []
     finally:
         reader.close()
@@ -427,7 +480,9 @@ def collect_evidence(
     max_search=15,
     language="cat",
     snapshots=(),
+    ocr_budget=None,
 ):
+    ocr_budget = ocr_budget if ocr_budget is not None else OcrBudget()
     captured = captured_at or datetime.now(UTC).isoformat()
     coverage, documents, passages = [], [], []
     inputs = {official_url(seed): None for seed in seeds}
@@ -479,7 +534,15 @@ def collect_evidence(
             if b"%PDF-" in raw[:1024]:
                 pages = []
                 title = label or urlsplit(url).path.rsplit("/", 1)[-1]
-                for n, text, how in read_pdf(raw, ocr=ocr, max_pages=max_pages, language=language):
+                if not pub:
+                    coverage.append({"url": url, "issue": "publication_date_unknown"})
+                for n, text, how in read_pdf(
+                    raw,
+                    ocr=ocr,
+                    max_pages=max_pages,
+                    language=language,
+                    budget=ocr_budget,
+                ):
                     pages.append({"page": n, "method": how})
                     if not text:
                         coverage.append({"url": url, "page": n, "issue": how})
@@ -501,7 +564,7 @@ def collect_evidence(
                 if urlsplit(url).path.lower().endswith(".pdf"):
                     raise ValueError("La resposta no era un PDF")
                 pages = []
-                title, prose = html_passages(raw, url)
+                title, prose = html_passages(raw, effective)
                 live_pub = published_html(raw)
                 if pub and live_pub and pub != live_pub:
                     coverage.append(
@@ -521,7 +584,7 @@ def collect_evidence(
                 if not pub:
                     coverage.append({"url": url, "issue": "publication_date_unknown"})
                 if depth < 1:
-                    candidates = list(attachment_links(raw, url))
+                    candidates = list(attachment_links(raw, effective))
                     # An edict can use a separate API descriptor for attachments.
                     if urlsplit(url).hostname == "tauler.seu-e.cat":
                         query = parse_qs(urlsplit(url).query)
@@ -576,7 +639,7 @@ def collect_evidence(
     return documents, passages, coverage
 
 
-def collect_history(cfg, month, fetch, aliases, captured, ocr, language, known):
+def collect_history(cfg, month, fetch, aliases, captured, ocr, language, known, ocr_budget):
     seeds, limited, known_urls = [], [], {doc["url"] for doc in known}
     for alias in aliases:
         url = search_url(alias)
@@ -598,6 +661,7 @@ def collect_history(cfg, month, fetch, aliases, captured, ocr, language, known):
         ocr=ocr,
         language=language,
         max_documents=30,
+        ocr_budget=ocr_budget,
     )
     return docs, passages, [*limited, *coverage]
 
@@ -736,11 +800,14 @@ def selected_passages(
     indexed = {p.id: p for p in passages}
     selected = {}
     missing = []
+    evaluated = {}
     if include_month or not dossiers:
         monthly = {}
         for p in passages:
             if p.published and p.published.startswith(month):
                 monthly.setdefault(p.url, []).append(p)
+                if p.page:
+                    evaluated.setdefault(p.url, set()).add(p.page)
         if coverage is not None and len(monthly) > max_monthly_documents:
             coverage.append(
                 {
@@ -757,6 +824,17 @@ def selected_passages(
         keys, missing = retrieve(passages, dossiers, month)
         for key in keys:
             selected.setdefault(key, indexed[key])
+    if coverage is not None and evaluated:
+        pages_selected = {}
+        for passage in selected.values():
+            if passage.page:
+                pages_selected.setdefault(passage.url, set()).add(passage.page)
+        for url, pages in evaluated.items():
+            omitted = pages - pages_selected.get(url, set())
+            if omitted:
+                coverage.append(
+                    {"url": url, "pages": sorted(omitted), "issue": "pdf_pages_not_selected"}
+                )
     return list(selected.values()), missing
 
 
@@ -766,7 +844,7 @@ def verified_claims(suggested, passages):
     accepted, problems = [], []
     for c in suggested.claims:
         p = indexed.get(c.evidence_id)
-        if p is None or _normalized(c.quote) not in _normalized(p.text):
+        if p is None or c.quote not in p.text:
             problems.append({"issue": "unmatched_quote", "evidence_id": c.evidence_id})
             continue
         if not is_public(c.text) or not is_public(c.quote):
@@ -788,7 +866,7 @@ def verified_claims(suggested, passages):
 
 def build_preview(town, month, documents, selected, coverage, *, captured_at, suggested=None):
     claims, problems = verified_claims(suggested or SuggestedClaims(claims=[]), selected)
-    scope_codes = {"feed_history_not_guaranteed", "not_auto_discovered"}
+    scope_codes = {"feed_history_not_guaranteed", "not_auto_discovered", "pdf_pages_not_selected"}
     coverage = [
         {**item, "kind": "scope_limit" if item["issue"] in scope_codes else "incident"}
         for item in [*coverage, *problems]
@@ -850,6 +928,8 @@ def render_preview(data):
     text.append("<h2>Cobertura i pendents</h2><ul>")
     for item in data["coverage"]:
         suffix = f" · pàg. {item['page']}" if item.get("page") else ""
+        if item.get("pages"):
+            suffix = " · pàgines " + ", ".join(str(n) for n in item["pages"])
         url = item.get("url")
         detail = f" · {link(url, 'font')}" if url else ""
         category = "Límit d’abast: " if item.get("kind") == "scope_limit" else "Incidència: "
@@ -869,6 +949,7 @@ def private_directory(path):
     if not any(target.is_relative_to(parent) and target != parent for parent in allowed):
         raise ValueError("La previsualització requereix var/private o RUNNER_TEMP/enclar-private")
     target.mkdir(mode=0o700, parents=True, exist_ok=True)
+    target.chmod(0o700)
     return target
 
 
@@ -909,6 +990,7 @@ def main(argv=None):
         except (ValueError, OSError, RuntimeError, KeyError, sqlite3.Error, httpx.HTTPError):
             ledger_problems = [{"issue": "daily_ledger_read_failed"}]
     web = OfficialWeb()
+    ocr_budget = OcrBudget()
     try:
         settings = config(args.town)
         docs, passages, coverage = collect_evidence(
@@ -921,6 +1003,7 @@ def main(argv=None):
             ocr=not args.no_ocr,
             language=args.ocr_language,
             snapshots=snapshots,
+            ocr_budget=ocr_budget,
         )
         if month_wide:
             aliases = suggest_dossiers(docs, args.month)
@@ -934,6 +1017,7 @@ def main(argv=None):
                     not args.no_ocr,
                     args.ocr_language,
                     docs,
+                    ocr_budget,
                 )
                 docs, passages = merge_history_evidence(docs, passages, extras[0], extras[1])
                 coverage.extend(extras[2])

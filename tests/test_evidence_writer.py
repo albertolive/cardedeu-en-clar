@@ -17,6 +17,7 @@ from pipeline.evidence_writer import (
     encode,
     run,
     source_is_approved,
+    suitable,
     write_draft,
 )
 
@@ -26,7 +27,7 @@ def src(path, published, title, words):
         f"https://www.cardedeu.cat/{path}",
         title,
         "2026-12-29",
-        "a" * 64,
+        hashlib.sha256(path.encode()).hexdigest(),
         words,
         3,
         published,
@@ -195,6 +196,21 @@ class TestWriter(unittest.TestCase):
             self.assertEqual(
                 write_draft(material(d), env=provider_env(d))[0]["status"], "evidence_invalid"
             )
+
+    def test_final_redirect_aliases_are_not_independent_background(self):
+        d = dossier()
+        raw = json.loads(material(d))
+        effective = raw["evidence"][0]["url"]
+        raw["documents"][1]["effective_url"] = effective
+        status, _ = write_draft(
+            encode(raw).encode(), env=provider_env(raw), caller=lambda *_: answer(raw)
+        )
+        self.assertEqual(status["status"], "validation_failed")
+
+    def test_common_phone_formats_are_excluded(self):
+        for phone in ("600 12 34 56", "+34 600-123-456", "0034 93 123 45 67", "931234567"):
+            self.assertFalse(suitable("Contacte: " + phone), phone)
+        self.assertTrue(suitable("El tràmit és del 17 al 31 de desembre de 2026."))
 
     def test_untrusted_private_fields_stay_out_of_prompt(self):
         doc = dossier()

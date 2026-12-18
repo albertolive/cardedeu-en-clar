@@ -14,7 +14,9 @@ només perquè és al mateix barri o tracta del mateix tema.
   fan servir el mateix contingut, amb índex navegable. L’hemeroteca recupera els
   números anteriors. El PDF és una opció de lectura/impressió, mai un pas obligat.
 - La recollida diària alimenta la redacció. Traiem el radar cru de portada i del
-  menú principal, no esborrem els enllaços antics ni aturem la recollida.
+  menú principal sense retirar la ruta antiga ni aturar la recollida. La llista
+  pública és rotativa: fins a 45 entrades recents dels darrers 60 dies, més els
+  avisos amb termini vigent. L’històric recollit queda al registre privat.
 - Només posem un avís al davant si hi ha una acció que el veïnat ha de fer abans
   del proper número. Cal que una persona n’aprovi el text i la font, indicar a
   qui afecta, l’acció, el termini verificat i retirar-lo quan caduqui. La data de
@@ -37,8 +39,9 @@ només perquè és al mateix barri o tracta del mateix tema.
    els adjunts; això no equival a llegir-los tots. Conservem l’evidència privada
    per pàgina, no aboquem PDFs anuals sencers al model ni al repositori.
 3. **Recuperació abans d’escriure.** Comencem amb la cerca oficial i un índex
-   SQLite FTS5 de text per pàgina, curs temporal i identitat del dossier
-   (nom/àlies, municipi, expedient si n’hi ha). No fem servir l’aparició del
+   SQLite FTS5 de títols i passatges. Les pàgines i les dates es conserven al
+   dossier; el filtre temporal s’aplica abans de cercar-hi. Les coincidències
+   de nom/àlies són candidates a revisar, no identificacions d’expedient. No fem servir l’aparició del
    municipi o una similitud com a demostració d’identitat. Contrastem documents
    del mes, documents anteriors, discrepàncies i altres projectes propers.
    Donem al redactor paquets curts de fragments verificables. Un resultat
@@ -53,10 +56,11 @@ només perquè és al mateix barri o tracta del mateix tema.
    Una aprovació inicial no és una aprovació definitiva.
 5. **Entrega privada abans de publicar.** Previsualització privada cada mes, amb
    cobertura, incidències i proves per revisar. Només s’autoritza publicar una
-   versió concreta quan una persona l’ha revisada. Un PR d’un repositori públic
-   pot contenir codi, no l’esborrany ni les proves privades. Si no es pot confirmar
-   la destinació privada, aturem l’enviament. No obrir PRs públics d’edicions ni
-   generar una publicació amb informació incompleta sense avís i aprovació.
+   versió concreta quan una persona l’ha revisada. Un PR públic pot contenir codi
+   i, després de l’aprovació, només el JSON públic del número. Mai hi posem
+   l’esborrany, el dossier, les proves privades ni el manifest intern. Si no es
+   pot confirmar la destinació privada, aturem l’enviament. Si la cobertura és
+   incompleta, cal un avís abans de publicar i l’aprovació explícita.
    Preveiem correccions visibles després de publicar, no reescriptures invisibles.
 
 ## Casos d’acceptació
@@ -103,9 +107,10 @@ registrem les omissions i evitem el cost de reprocessar una empremta igual.
    escriptura a D1 de producció.
 2. Revisió independent del PR i de les proves. Posar al PR el codi i els resultats
    de tests, no els fragments privats extrets.
-3. Pilot privat d’una edició amb control humà. El flux vigent del dia 1 se
-   saltaria desembre perquè ja hi ha l’edició 00; el salt no és un èxit de
-   redacció. No usar `force` amb desembre ni sobreescriure el pilot per provar.
+3. Pilot privat d’una edició amb control humà. El cron del dia 1 omet un mes
+   ja publicat abans de consultar fonts, IA o SMTP, inclòs desembre mentre
+   hi hagi el número 00. La prova manual encara pot generar un dossier en
+   privat sense enviar-lo; cap dels dos casos sobreescriu el pilot.
 4. Activar l’entrega només amb permisos i formulari de revisió verificats.
    Desplegar la vista pública només després d’aprovar; continuar verificant
    cobertura de les fonts i caducitat dels avisos.

@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -55,12 +56,27 @@ with TemporaryDirectory(prefix="vila-", dir="municipis") as fixture:
                     }
                 )
             )
-        subprocess.run(
-            ["npm", "run", "build"],
-            check=True,
-            env={**os.environ, "SITE_URL": "https://example.invalid"},
-        )
-        subprocess.run([sys.executable, "scripts/check_site.py"], check=True)
+        site_env = {**os.environ, "SITE_URL": "https://example.invalid"}
+        with TemporaryDirectory(prefix=".ignored-review-", dir="municipis") as hidden:
+            (Path(hidden) / "municipi.json").write_text("intentionally not a municipality")
+            subprocess.run(["npm", "run", "build"], check=True, env=site_env)
+            validator = [sys.executable, "scripts/check_site.py"]
+            subprocess.run(validator, check=True, env=site_env)
+            front = Path("dist") / temp.name / "index.html"
+            complete = front.read_text()
+            canonical = re.search(r'<link rel="canonical"[^>]*>', complete)
+            assert canonical, "El build configurat ha de generar la canònica de la vila"
+            try:
+                for replacement in ("", canonical[0] * 2):
+                    front.write_text(
+                        complete[: canonical.start()] + replacement + complete[canonical.end() :]
+                    )
+                    result = subprocess.run(
+                        validator, check=False, env=site_env, capture_output=True, text=True
+                    )
+                    assert result.returncode and "cal una única URL canònica" in result.stderr
+            finally:
+                front.write_text(complete)
         data = Path("dist") / temp.name
         assert "Text 02" in (data / "index.html").read_text()
         assert "Text 01" in (data / "temes/prova/index.html").read_text()

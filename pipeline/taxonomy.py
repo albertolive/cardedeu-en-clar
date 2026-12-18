@@ -106,7 +106,7 @@ SECTION_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Participació", ("consulta publica", "participacio", "eleccions", "votar", "regidores i regidors de barri", "regidores i regidors de barris", "ple municipal")),
     ("Infància", ("esport", "esportiu", "infancia", "joves", "violencies en l'ambit esportiu", "club")),
     ("Ocupació", ("curs d'atencio", "formacio", "borsa de treball", "proces de seleccio", "proces selectiu", "plantilla de personal", "mercat", "comerc")),
-    ("Cultura", ("museu", "exposicio", "teatre", "concert", "fira", "biblioteca", "cultura", "documental", "nadal")),
+    ("Cultura", ("museu", "exposicio", "teatre", "concert", "fira", "biblioteca", "cant", "cultura", "documental", "nadal")),
     ("Administració", ("butlleti municipal", "calendari", "ajuntament")),
 )
 

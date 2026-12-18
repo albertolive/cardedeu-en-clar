@@ -52,7 +52,7 @@ class D1:
         )
 
     def execute(self, sql, *params):
-        if self.read_only and (not sql.lstrip().upper().startswith("SELECT ") or ";" in sql):
+        if self.read_only and (not re.match(r"^\s*SELECT\s", sql, re.IGNORECASE) or ";" in sql):
             raise ValueError("L’accés de lectura només admet una consulta SELECT")
         response = self.client.post(self.url, json={"sql": sql, "params": params})
         response.raise_for_status()

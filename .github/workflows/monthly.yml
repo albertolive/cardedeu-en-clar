@@ -38,17 +38,24 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y poppler-utils tesseract-ocr tesseract-ocr-cat
           uv sync --frozen
 
-      - name: Resol el període; mai no sobreescriu el pilot
+      - name: Resol el període; omet els mesos ja publicats si és automàtic
+        id: period
         env:
           MONTH_INPUT: ${{ inputs.month || '' }}
         run: |
           month=$(uv run --frozen python -m pipeline.private_delivery month "$TOWN" --month "$MONTH_INPUT")
           echo "MONTH=$month" >> "$GITHUB_ENV"
           echo "PRIVATE_DIR=$RUNNER_TEMP/enclar-private/$month" >> "$GITHUB_ENV"
+          skip=false
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ -f "municipis/$TOWN/edicions/$month.json" ]; then
+            echo "::notice::Ja hi ha un número publicat per al període; se salta la preparació i el lliurament."
+            skip=true
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
 
       - name: Confirma la política aprovada i la ruta privada abans de redactar
         id: inbox
-        if: github.event_name == 'schedule'
+        if: github.event_name == 'schedule' && steps.period.outputs.skip != 'true'
         env:
           REVIEW_POLICY_APPROVED: ${{ vars.REVIEW_POLICY_APPROVED }}
           REVIEW_SMTP_HOST: ${{ secrets.REVIEW_SMTP_HOST }}
@@ -66,6 +73,7 @@ jobs:
 
       - name: Recupera el dossier de tot el mes en privat
         id: evidence
+        if: steps.period.outputs.skip != 'true'
         env:
           D1_READ_TOKEN: ${{ secrets.D1_READ_TOKEN }}
           CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
@@ -79,6 +87,7 @@ jobs:
 
       - name: Redacta i contrasta el número amb el dossier
         id: writer
+        if: steps.period.outputs.skip != 'true'
         env:
           REVIEW_POLICY_APPROVED: ${{ vars.REVIEW_POLICY_APPROVED }}
           REVIEW_SOURCE_URLS: ${{ vars.REVIEW_SOURCE_URLS }}
@@ -110,7 +119,7 @@ jobs:
 
       - name: Envia només la lectura validada i el manifest a la bústia privada
         id: send
-        if: github.event_name == 'schedule'
+        if: github.event_name == 'schedule' && steps.period.outputs.skip != 'true'
         env:
           REVIEW_POLICY_APPROVED: ${{ vars.REVIEW_POLICY_APPROVED }}
           REVIEW_SMTP_HOST: ${{ secrets.REVIEW_SMTP_HOST }}

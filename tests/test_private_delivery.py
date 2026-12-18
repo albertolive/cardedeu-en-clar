@@ -203,8 +203,11 @@ class DeliveryTests(unittest.TestCase):
                 msg = server.messages[0]
                 self.assertEqual(str(msg["To"]), "reviewer@example.test")
                 self.assertEqual(
-                    server.envelope,
-                    ["mail FROM:<from@example.test>", "rcpt TO:<reviewer@example.test>"],
+                    [
+                        line.partition(":")[0].lower() + ":" + line.partition(":")[2]
+                        for line in server.envelope
+                    ],
+                    ["mail from:<from@example.test>", "rcpt to:<reviewer@example.test>"],
                 )
                 read, manifest = list(msg.iter_attachments())
                 self.assertEqual(read.get_payload(decode=True), html)
@@ -260,12 +263,53 @@ class DeliveryTests(unittest.TestCase):
                 server.shutdown()
                 worker.join(5)
 
+    def test_public_gate_rejects_duplicate_members_and_invalid_complete_schema(self):
+        valid = json.loads((ROOT / "municipis/cardedeu/edicions/2026-12.json").read_bytes())
+        valid["number"], valid["pilot"] = "01", False
+        raw = json.dumps(valid, ensure_ascii=False)
+        duplicate_top = raw.replace('"title": ', '"title": "raw-only-secret", "title": ', 1)
+        duplicate_source = raw.replace('"url": ', '"url": "https://secret.test/", "url": ', 1)
+        invalid = []
+        for field in ("slug", "summary", "topic", "section", "follow", "art", "paragraphs"):
+            candidate = json.loads(raw)
+            del candidate["articles"][0][field]
+            invalid.append(json.dumps(candidate))
+        for url in ("http://example.test", "https://", "file:///tmp/private"):
+            candidate = json.loads(raw)
+            candidate["articles"][0]["sources"][0]["url"] = url
+            invalid.append(json.dumps(candidate))
+        for field, value in (
+            ("pilot", 0),
+            ("number", " "),
+            ("pdf", "file:///private.pdf"),
+            ("date", "2026-12-32"),
+            ("date", "2027-01-01"),
+        ):
+            candidate = json.loads(raw)
+            candidate[field] = value
+            invalid.append(json.dumps(candidate))
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "edicions").mkdir()
+            src = d / "approved.json"
+            with patch.object(delivery, "town_dir", return_value=d):
+                variants = [s.encode() for s in [duplicate_top, duplicate_source, *invalid]]
+                variants.extend((raw.encode("utf-16"), raw.encode("utf-8-sig")))
+                for approved in variants:
+                    src.write_bytes(approved)
+                    with self.assertRaises(delivery.ReviewError):
+                        delivery.stage_reviewed(
+                            "cardedeu", "2026-12", src, hashlib.sha256(approved).hexdigest()
+                        )
+                    self.assertFalse((d / "edicions/2026-12.json").exists())
+
     def test_approval_is_byte_exact_and_never_replaces_a_published_number(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
             (d / "edicions").mkdir()
             item = json.loads((ROOT / "municipis/cardedeu/edicions/2026-12.json").read_bytes())
             item["pilot"] = False
+            item["number"] = "01"
             src = d / "approved.json"
             src.write_bytes(json.dumps(item).encode())
             digest = hashlib.sha256(src.read_bytes()).hexdigest()

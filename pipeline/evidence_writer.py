@@ -95,8 +95,13 @@ DIRECT_ID = re.compile(
 )
 
 
+PHONE = re.compile(r"(?<![\w/])(?:(?:\+34|0034)[ .-]*)?[6789](?:[ .-]*\d){8}(?![\w/])")
+
+
 def suitable(*fields):
-    return is_public(" ".join(fields)) and not any(DIRECT_ID.search(s) for s in fields)
+    return is_public(" ".join(fields)) and not any(
+        DIRECT_ID.search(s) or PHONE.search(s) for s in fields
+    )
 
 
 def digest(value: bytes) -> str:
@@ -194,7 +199,7 @@ def source_index(data, *, rules=None, require_effective_url=False):
         period = "unknown"
         if p.published:
             period = "current" if p.published[:7] == month else "background"
-        indexed[p.id] = (p, period, doc.get("relation_date") or "source")
+        indexed[p.id] = (p, period, doc.get("relation_date") or "source", effective_url or p.url)
     return indexed, excluded
 
 
@@ -214,10 +219,13 @@ def _check(story, index):
         ):
             raise ValueError("uncited_number")
         if role == "change" and not any(
-            period == "current" and kind != "parent_date" for _, period, kind in sources
+            period == "current" and kind != "parent_date" for _, period, kind, _ in sources
         ):
             raise ValueError("no_current_publication")
-        if role == "background" and len({p.url for p, _, _ in sources}) < 2:
+        if role == "background" and (
+            len({effective for _, _, _, effective in sources}) < 2
+            or len({p.sha256 for p, _, _, _ in sources}) < 2
+        ):
             raise ValueError("unlinked_background")
 
 
@@ -246,7 +254,9 @@ def write_draft(raw, *, env=None, caller=None):
         return state("evidence_invalid"), None
     count = len(index)
     base = {"passages": count, "excluded": dict(excluded)}
-    if not any(period == "current" and kind != "parent_date" for _, period, kind in index.values()):
+    if not any(
+        period == "current" and kind != "parent_date" for _, period, kind, _ in index.values()
+    ):
         return state("no_supported_claims", **base), None
     try:
         provider = values.get("AI_PROVIDER", "").strip().lower()
@@ -264,7 +274,7 @@ def write_draft(raw, *, env=None, caller=None):
             "page": p.page,
             "method": p.method,
         }
-        for key, (p, period, kind) in index.items()
+        for key, (p, period, kind, _) in index.items()
     ]
     prompt = encode(
         {
@@ -328,11 +338,32 @@ def write_draft(raw, *, env=None, caller=None):
                 "date_origin": kind,
                 "method": p.method,
             }
-            for key, (p, _, kind) in index.items()
+            for key, (p, _, kind, _) in index.items()
             if key in used
         },
     }
     return state("private_draft", **base), draft
+
+
+_COVERAGE_LABELS = {
+    "feed_history_not_guaranteed": "Històric del feed no garantit",
+    "not_auto_discovered": "Font pendent de cerca manual",
+    "publication_date_unknown": "Data de publicació no acreditada",
+    "publication_date_conflict": "Dates de publicació contradictòries",
+    "ocr_budget": "Pàgina sense OCR pel límit d’execució",
+    "needs_ocr": "Pàgina que necessita OCR",
+    "ocr_failed": "OCR fallit",
+    "unreadable": "Pàgina il·legible",
+    "page_limit": "Pàgina fora del límit de lectura",
+    "pdf_pages_not_selected": "PDF amb pàgines no incloses al dossier de redacció",
+    "document_limit": "Límit de documents",
+    "monthly_editorial_budget": "Límit de documents per a la redacció",
+    "daily_ledger_unavailable": "Sense lectura del registre diari",
+    "daily_ledger_read_failed": "No s’ha pogut llegir el registre diari",
+    "ledger_excerpt_not_full_source": "Font completa no recuperada",
+    "verify_etauler_api_attachments": "Annexos de l’e-Tauler pendents",
+    "HTTPStatusError": "Resposta HTTP fallida",
+}
 
 
 def render(draft):
@@ -384,6 +415,20 @@ def render(draft):
         parts.append(
             f"<p>Fragments de fonts no autoritzades: {draft['excluded']['unapproved_source']}.</p>"
         )
+    for key, title in (
+        ("coverage_issues", "Incidències de cobertura"),
+        ("scope_limits", "Límits d’abast"),
+    ):
+        if reasons := draft.get(key):
+            labels_and_counts = Counter()
+            for code, count in reasons.items():
+                labels_and_counts[_COVERAGE_LABELS.get(code, "Altres comprovacions pendents")] += (
+                    count
+                )
+            parts.extend((f"<h3>{title}</h3>", "<ul>"))
+            for label, count in sorted(labels_and_counts.items()):
+                parts.append(f"<li>{h(label)}: {count}</li>")
+            parts.append("</ul>")
     parts.append(
         f"<p>Incidències de cobertura: {sum(draft['coverage_issues'].values())}. "
         f"Límits d’abast coneguts: {sum(draft.get('scope_limits', {}).values())}. "
