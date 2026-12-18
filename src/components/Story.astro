@@ -7,9 +7,10 @@ interface Props {
   town: Town;
   item: Article;
   full?: boolean;
+  illustrated?: boolean;
 }
 
-const { town, item, full } = Astro.props;
+const { town, item, full, illustrated = false } = Astro.props;
 const Heading = full ? 'h1' : 'h2';
 ---
 
@@ -17,9 +18,11 @@ const Heading = full ? 'h1' : 'h2';
   <small>
     {item.section} &nbsp; / &nbsp; {nice(item.date)}
   </small>
-  <Heading>{item.title}</Heading>
+  <Heading>
+    {full ? item.title : <a href={town.base + 'articles/' + item.key + '/'}>{item.title}</a>}
+  </Heading>
   <p class="intro">{item.summary}</p>
-  {full && <Art item={item} large />}
+  {(full || illustrated) && <Art item={item} large />}
   {item.paragraphs.map((p) => (
     <p>{p}</p>
   ))}

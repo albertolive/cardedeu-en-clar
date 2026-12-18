@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, ConfigDict, Field
 
 from .collect import is_reusable_image
+from .evidence import private_write
 from .llm import DEFAULT_CHAIN, LLMQuotaExceeded, complete_json, extract_json_model
 from .store import VAR, config, town_dir
 from .taxonomy import SECTIONS, classify, clean_title, is_public, norm
@@ -202,7 +203,7 @@ def report(db, town, month, candidates=None):
         first.astimezone(UTC).isoformat(),
         after.astimezone(UTC).isoformat(),
     )
-    known, existing_topics = history(town)
+    known, _ = history(town)
     out = [
         f"# {cfg['name']} en clar · {month} · Revisió privada",
         "Canvis detectats durant el mes per data de lectura. La primera càrrega inclou antecedents. Verifica cada termini, import i votació amb els originals abans d’editar.",
@@ -222,14 +223,14 @@ def report(db, town, month, candidates=None):
             cleaned,
             r["excerpt"],
             category=r["category"],
-            existing_topics=existing_topics,
+            approved_topic=last[1] if last else None,
         )
         tag = "Seguiment de " + last[1] + " (" + last[0] + ")" if last else routed["section"]
         if last and r["revision"] == 1 and r["published"] and r["published"] <= last[0]:
             tag = "Antecedent ja citat · " + last[1]
         note = parse_note(r["summary"])
         section = resolve_section(routed, note)
-        topic = (last[1] if last else None) or routed["topic"] or "Per classificar"
+        topic = routed["topic"] or "Per classificar"
         # Hand off source-backed candidates only. A draft can never be built as an edition.
         if (
             candidates is not None
@@ -369,7 +370,14 @@ def _source_priority(row) -> tuple[int, int]:
 def compose_edition(db, town: str, month: str, *, caller=None, force: bool = False, now=None):
     if not re.fullmatch(r"\d{4}-(?:0[1-9]|1[0-2])", month):
         raise ValueError(f"Mes invàlid: {month}")
-    target = town_dir(town) / "edicions" / f"{month}.json"
+    # Legacy test-only composer. No ad-hoc invocation may bypass the reviewed writer.
+    if caller is None:
+        raise RuntimeError("Usa el flux privat pipeline.evidence i pipeline.evidence_writer")
+    private_root = VAR.resolve() / "private"
+    folder = (private_root / town_dir(town).name / "legacy").resolve()
+    if not folder.is_relative_to(private_root):
+        raise ValueError("El dossier de prova ha de quedar dins de var/private")
+    target = folder / f"{month}.json"
     if target.exists() and not force:
         raise FileExistsError(f"L'edició {month} ja existeix: {target}")
 
@@ -424,7 +432,13 @@ def compose_edition(db, town: str, month: str, *, caller=None, force: bool = Fal
             continue
         title = clean_title(r["title"])
         excerpt = r["excerpt"] or ""
-        routed = classify(title, excerpt, category=r["category"], existing_topics=existing_topics)
+        known_match = known.get(url)
+        routed = classify(
+            title,
+            excerpt,
+            category=r["category"],
+            approved_topic=known_match[1] if known_match else None,
+        )
         if not routed["public"] or not is_public(title) or not is_public(excerpt):
             continue
         seen_urls.add(url)
@@ -434,7 +448,6 @@ def compose_edition(db, town: str, month: str, *, caller=None, force: bool = Fal
         raw_img = r.get("media_image")
         raw_alt = r.get("media_alt")
         image = is_reusable_image(raw_img, raw_alt, url) if raw_img else None
-        known_match = known.get(url)
         public_docs.append(
             {
                 "url": url,
@@ -444,11 +457,13 @@ def compose_edition(db, town: str, month: str, *, caller=None, force: bool = Fal
                 "published": r["published"] or (r["seen"] or "")[:10],
                 "expires": r["expires"],
                 "section": str(routed["section"]),
-                "topic": (known_match[1] if known_match else None) or routed["topic"],
+                "topic": routed["topic"],
                 "note": corr.get("note") if corr else None,
                 "excerpt": excerpt[:MAX_MONTHLY_EXCERPT],
                 "image": image,
-                "imageAlt": raw_alt.strip()[:220] if image and raw_alt and raw_alt.strip() else None,
+                "imageAlt": raw_alt.strip()[:220]
+                if image and raw_alt and raw_alt.strip()
+                else None,
             }
         )
 
@@ -459,11 +474,7 @@ def compose_edition(db, town: str, month: str, *, caller=None, force: bool = Fal
 
     by_url = {d["url"]: d for d in selected}
     prompt_docs = [
-        {
-            k: v
-            for k, v in d.items()
-            if k not in ("image", "imageAlt") and v is not None
-        }
+        {k: v for k, v in d.items() if k not in ("image", "imageAlt") and v is not None}
         for d in selected
     ]
     user_payload = json.dumps(
@@ -528,11 +539,17 @@ def compose_edition(db, town: str, month: str, *, caller=None, force: bool = Fal
             suffix += 1
         used_slugs.add(slug)
 
-        section = art.section if art.section in SECTIONS else by_url[verified_sources[0]["url"]]["section"]
+        section = (
+            art.section
+            if art.section in SECTIONS
+            else by_url[verified_sources[0]["url"]]["section"]
+        )
         topic_slug = _slugify(art.topic)
         topic = existing_topic_by_slug.setdefault(topic_slug, art.topic.strip())
 
-        photo_doc = next((by_url[s["url"]] for s in verified_sources if by_url[s["url"]]["image"]), None)
+        photo_doc = next(
+            (by_url[s["url"]] for s in verified_sources if by_url[s["url"]]["image"]), None
+        )
         entry = {
             "slug": slug,
             "section": section,
@@ -555,7 +572,9 @@ def compose_edition(db, town: str, month: str, *, caller=None, force: bool = Fal
         articles.append(entry)
 
     if not articles:
-        raise ValueError("Cap article generat no ha superat la verificació de fonts oficials i privadesa.")
+        raise ValueError(
+            "Cap article generat no ha superat la verificació de fonts oficials i privadesa."
+        )
 
     issue_title = (
         _trim_text(draft.title, 70) if is_public(draft.title) else f"Resum mensual · {month}"
@@ -573,11 +592,11 @@ def compose_edition(db, town: str, month: str, *, caller=None, force: bool = Fal
         "pdf": None,
         "articles": articles,
     }
-    target.write_text(json.dumps(edition, ensure_ascii=False, indent=2) + "\n")
+    folder.mkdir(parents=True, mode=0o700, exist_ok=True)
+    folder.chmod(0o700)
+    private_write(target, json.dumps(edition, ensure_ascii=False, indent=2) + "\n")
 
-    errors = db.execute(
-        "SELECT url, error FROM checks WHERE town=? AND error IS NOT NULL", town
-    )
+    errors = db.execute("SELECT url, error FROM checks WHERE town=? AND error IS NOT NULL", town)
     pr_lines = [
         f"## Edició mensual automàtica · {cfg['name']} ({month} · Núm. {edition['number']})",
         "",
@@ -586,7 +605,9 @@ def compose_edition(db, town: str, month: str, *, caller=None, force: bool = Fal
         f"- **Articles generats i verificats:** {len(articles)} (totes les URLs comprovades contra Cloudflare D1)",
     ]
     if outcome.tried:
-        pr_lines.append(f"- **Fallbacks activats abans del model guanyador:** {', '.join(outcome.tried)}")
+        pr_lines.append(
+            f"- **Fallbacks activats abans del model guanyador:** {', '.join(outcome.tried)}"
+        )
     if errors:
         pr_lines.append(f"- **Incidències de recollida pendents:** {len(errors)} URL(s) amb error")
     pr_lines.extend(["", "### Articles inclosos"])
@@ -594,11 +615,13 @@ def compose_edition(db, town: str, month: str, *, caller=None, force: bool = Fal
         src_links = ", ".join(f"[{s['label']}]({s['url']})" for s in a["sources"])
         pr_lines.append(f"- **{a['title']}** (*{a['section']} · {a['topic']}*) — {src_links}")
     pr_lines.extend(["", "### Revisió ràpida abans de clicar Merge"])
-    pr_lines.append("- [ ] Comprova dates, imports i estat dels tràmits (inicial vs definitiu) amb les fonts oficials.")
+    pr_lines.append(
+        "- [ ] Comprova dates, imports i estat dels tràmits (inicial vs definitiu) amb les fonts oficials."
+    )
     for m in cfg.get("manual", []):
         pr_lines.append(f"- [ ] Font manual sense RSS: [{m['label']}]({m['url']})")
     pr_md = "\n".join(pr_lines) + "\n"
-    write(town, month + ".pr.md", pr_md)
+    private_write(target.with_suffix(".pr.md"), pr_md)
     return edition, outcome, target
 
 

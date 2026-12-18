@@ -33,16 +33,13 @@ const base = town?.base || '/';
 const home = town ? homeFor(town) : '/';
 const brand = town ? town.name + ' en clar' : 'En clar';
 const nav = {
-  '': 'Portada',
-  actualitat: 'Actualitat',
+  '': 'Número actual',
   terminis: 'Terminis',
   temes: 'Temes',
   edicions: 'Hemeroteca',
 };
 const canonical =
-  Astro.site && canonicalPath !== undefined
-    ? new URL(canonicalPath, Astro.site).toString()
-    : null;
+  Astro.site && canonicalPath !== undefined ? new URL(canonicalPath, Astro.site).toString() : null;
 const ogRel = town ? `/og-${town.id}.jpg` : null;
 const ogImage =
   ogRel && fs.existsSync('public' + ogRel)
@@ -98,7 +95,9 @@ const ldArray = jsonLd ? (Array.isArray(jsonLd) ? jsonLd : [jsonLd]) : [];
     ))}
   </head>
   <body>
-    <a href="#contingut" class="skip">Ves al contingut</a>
+    <a href="#contingut" class="skip">
+      Ves al contingut
+    </a>
     <header>
       <div class="wrap bar">
         <a class="brand" href={home}>
@@ -131,10 +130,12 @@ const ldArray = jsonLd ? (Array.isArray(jsonLd) ? jsonLd : [jsonLd]) : [];
               <button type="button" id="find" aria-label="Cerca articles i documents oficials">
                 <Icon name="search" size={22} />
               </button>
-              <a class="btn" href={base + 'butlleti/'}>
-                <Icon name="mail" size={17} />
-                Butlletí
-              </a>
+              {town.newsletter && (
+                <a class="btn" href={base + 'butlleti/'}>
+                  <Icon name="mail" size={17} />
+                  Subscriu-m’hi
+                </a>
+              )}
             </div>
           </>
         ) : (
@@ -153,13 +154,10 @@ const ldArray = jsonLd ? (Array.isArray(jsonLd) ? jsonLd : [jsonLd]) : [];
       <div class="wrap">
         <strong>{brand}</strong>
         <span>
-          {town
-            ? `Butlletí veïnal independent · ${town.region}`
-            : 'Butlletins veïnals independents'}
+          {town ? `Butlletí veïnal independent · ${town.region}` : 'Butlletins veïnals independents'}
         </span>
         {town && (
           <>
-            <a href={base + 'actualitat/'}>Actualitat</a>
             <a href={base + 'terminis/'}>Terminis</a>
             <a href={base + 'fonts/'}>Fonts i mètode</a>
             {Astro.site && <a href={base + 'rss.xml'}>RSS</a>}
@@ -270,9 +268,7 @@ const ldArray = jsonLd ? (Array.isArray(jsonLd) ? jsonLd : [jsonLd]) : [];
           const target = event.target as HTMLElement | null;
           const typing =
             target &&
-            (target.tagName === 'INPUT' ||
-              target.tagName === 'TEXTAREA' ||
-              target.isContentEditable);
+            (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
           if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
             event.preventDefault();
             openSearch();

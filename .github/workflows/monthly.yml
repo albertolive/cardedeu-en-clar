@@ -1,204 +1,145 @@
-name: Edició mensual automàtica (PR)
+name: Informe mensual privat
 on:
   schedule:
     - cron: "5 7 1 * *"
   workflow_dispatch:
     inputs:
-      town:
-        description: "Identificador del municipi"
-        required: false
-        default: "cardedeu"
       month:
-        description: "Mes en format AAAA-MM (buit = mes anterior)"
+        description: "Prova sense enviament: AAAA-MM (buit = mes anterior)"
+        type: string
         required: false
-        default: ""
-      force:
-        description: "Sobreescriu l'edició existent si ja hi és"
-        type: boolean
-        required: false
-        default: false
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 concurrency:
-  group: monthly-${{ github.event.inputs.town || vars.TOWN || 'cardedeu' }}
+  group: monthly-review-${{ github.repository }}
   cancel-in-progress: false
 
 jobs:
-  monthly:
+  review:
+    # Private credentials are used only by the reviewed default branch.
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 75
     env:
-      ASTRO_TELEMETRY_DISABLED: "1"
-      TOWN: ${{ github.event.inputs.town || vars.TOWN || 'cardedeu' }}
-      MONTH_INPUT: ${{ github.event.inputs.month || '' }}
-      FORCE_COMPOSE: ${{ github.event.inputs.force || false }}
-      SITE_URL: ${{ vars.SITE_URL }}
-      STORAGE: ${{ secrets.D1_TOKEN != '' && vars.CF_ACCOUNT_ID != '' && vars.D1_DATABASE_ID != '' && 'd1' || 'sqlite' }}
-      CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
-      D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
-      AI_PROVIDER: ${{ vars.AI_PROVIDER || '' }}
-      AI_MODEL: ${{ vars.AI_MODEL || '' }}
-      HAS_GEMINI: ${{ secrets.GEMINI_API_KEY != '' }}
-      HAS_OPENROUTER: ${{ secrets.OPENROUTER_API_KEY != '' }}
-      HAS_CLOUDFLARE: ${{ secrets.AI_TOKEN != '' && vars.CF_ACCOUNT_ID != '' }}
+      TOWN: ${{ vars.TOWN || 'cardedeu' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: main
-
-      - name: Resol i valida el municipi, el mes i les credencials
-        id: target
-        run: |
-          python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json, os, re
-          from datetime import datetime, timedelta
-          from pathlib import Path
-          from zoneinfo import ZoneInfo
-
-          town = os.environ["TOWN"].strip()
-          if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", town):
-              raise SystemExit(f"Municipi invàlid: {town}")
-          cfg = json.loads(Path("municipis", town, "municipi.json").read_text())
-          tz = ZoneInfo(cfg["timezone"])
-          month = os.environ["MONTH_INPUT"].strip()
-          if not month:
-              today = datetime.now(tz).date()
-              month = str(today.replace(day=1) - timedelta(days=1))[:7]
-          if not re.fullmatch(r"\d{4}-(?:0[1-9]|1[0-2])", month):
-              raise SystemExit(f"Mes invàlid: {month}")
-          target = Path("municipis", town, "edicions", f"{month}.json")
-          force = os.environ.get("FORCE_COMPOSE", "false").lower() == "true"
-          skip_exists = target.exists() and not force
-
-          ready = {
-              "gemini": os.environ.get("HAS_GEMINI") == "true",
-              "openrouter": os.environ.get("HAS_OPENROUTER") == "true",
-              "cloudflare": os.environ.get("HAS_CLOUDFLARE") == "true",
-          }
-          prov = os.environ.get("AI_PROVIDER", "").strip().lower()
-          model = os.environ.get("AI_MODEL", "").strip()
-          inferred = None
-          if model.startswith("@cf/"):
-              inferred = "cloudflare"
-          elif "/" in model or model.endswith(":free"):
-              inferred = "openrouter"
-          elif model.startswith("gemini-"):
-              inferred = "gemini"
-
-          if prov and prov not in ready:
-              raise SystemExit(f"AI_PROVIDER desconegut: {prov}")
-          if prov:
-              has_ai = ready[prov]
-          elif model and inferred:
-              has_ai = ready[inferred]
-          else:
-              has_ai = any(ready.values())
-
-          can_run = os.environ.get("STORAGE") == "d1" and has_ai
-          print(f"town={town}")
-          print(f"month={month}")
-          print(f"branch=edicio/{town}-{month}")
-          print(f"file={target.as_posix()}")
-          print(f"can_run={'true' if can_run else 'false'}")
-          print(f"skip={'true' if skip_exists else 'false'}")
-          PY
-
-      - name: Avís si manquen credencials de D1 o del proveïdor d'IA configurat
-        if: steps.target.outputs.can_run != 'true'
-        run: echo "::notice::Configura D1_TOKEN, CF_ACCOUNT_ID, D1_DATABASE_ID i les credencials del proveïdor d'IA seleccionat (GEMINI_API_KEY, OPENROUTER_API_KEY o AI_TOKEN) per obrir automàticament la PR de l'edició mensual."
-
-      - name: Avís si l'edició ja existeix
-        if: steps.target.outputs.can_run == 'true' && steps.target.outputs.skip == 'true'
-        run: echo "::notice::L'edició ${{ steps.target.outputs.file }} ja existeix. Passa force=true per regenerar-la."
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        if: steps.target.outputs.can_run == 'true' && steps.target.outputs.skip == 'false'
-        with:
-          node-version: "24"
-          cache: npm
-
+          persist-credentials: false
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        if: steps.target.outputs.can_run == 'true' && steps.target.outputs.skip == 'false'
         with:
           python-version: "3.12"
-
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
-        if: steps.target.outputs.can_run == 'true' && steps.target.outputs.skip == 'false'
+        with:
+          enable-cache: false
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y poppler-utils tesseract-ocr tesseract-ocr-cat
+          uv sync --frozen
 
-      - if: steps.target.outputs.can_run == 'true' && steps.target.outputs.skip == 'false'
-        run: sudo apt-get update -qq && sudo apt-get install -y poppler-utils tesseract-ocr tesseract-ocr-cat
-
-      - if: steps.target.outputs.can_run == 'true' && steps.target.outputs.skip == 'false'
-        run: npm ci && uv sync --frozen
-
-      - name: Actualitza les fonts oficials a D1
-        if: steps.target.outputs.can_run == 'true' && steps.target.outputs.skip == 'false'
+      - name: Resol el període; omet els mesos ja publicats si és automàtic
+        id: period
         env:
-          D1_TOKEN: ${{ secrets.D1_TOKEN }}
-          TARGET_TOWN: ${{ steps.target.outputs.town }}
+          MONTH_INPUT: ${{ inputs.month || '' }}
         run: |
-          set +e
-          uv run --frozen python -m pipeline collect "$TARGET_TOWN" --ocr
-          code=$?
-          set -e
-          if [ "$code" -eq 2 ]; then
-            echo "::warning::Cobertura parcial en la recollida de $TARGET_TOWN. Es continua amb l'històric acumulat a D1."
-          elif [ "$code" -ne 0 ]; then
-            exit "$code"
+          month=$(uv run --frozen python -m pipeline.private_delivery month "$TOWN" --month "$MONTH_INPUT")
+          echo "MONTH=$month" >> "$GITHUB_ENV"
+          echo "PRIVATE_DIR=$RUNNER_TEMP/enclar-private/$month" >> "$GITHUB_ENV"
+          skip=false
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ -f "municipis/$TOWN/edicions/$month.json" ]; then
+            echo "::notice::Ja hi ha un número publicat per al període; se salta la preparació i el lliurament."
+            skip=true
           fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
 
-      - name: Redacta l'edició mensual amb IA i validació de fonts
-        if: steps.target.outputs.can_run == 'true' && steps.target.outputs.skip == 'false'
+      - name: Confirma la política aprovada i la ruta privada abans de redactar
+        id: inbox
+        if: github.event_name == 'schedule' && steps.period.outputs.skip != 'true'
         env:
-          D1_TOKEN: ${{ secrets.D1_TOKEN }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          AI_TOKEN: ${{ secrets.AI_TOKEN }}
-          TARGET_TOWN: ${{ steps.target.outputs.town }}
-          TARGET_MONTH: ${{ steps.target.outputs.month }}
+          REVIEW_POLICY_APPROVED: ${{ vars.REVIEW_POLICY_APPROVED }}
+          REVIEW_SMTP_HOST: ${{ secrets.REVIEW_SMTP_HOST }}
+          REVIEW_SMTP_PORT: ${{ secrets.REVIEW_SMTP_PORT }}
+          REVIEW_SMTP_USER: ${{ secrets.REVIEW_SMTP_USER }}
+          REVIEW_SMTP_PASSWORD: ${{ secrets.REVIEW_SMTP_PASSWORD }}
+          REVIEW_SMTP_FROM: ${{ secrets.REVIEW_SMTP_FROM }}
+          REVIEW_SMTP_TO: ${{ secrets.REVIEW_SMTP_TO }}
         run: |
-          flags=(--month "$TARGET_MONTH")
-          if [ "$FORCE_COMPOSE" = "true" ]; then
-            flags+=(--force)
+          if [ "$GITHUB_RUN_ATTEMPT" != "1" ]; then
+            echo "::error::Reintent aturat per evitar un possible duplicat. Verifica la recepció abans de reenviar."
+            exit 1
           fi
-          uv run --frozen python -m pipeline compose "$TARGET_TOWN" "${flags[@]}"
+          uv run --frozen python -m pipeline.private_delivery check-config
 
-      - name: Valida la compilació i el web generat
-        if: steps.target.outputs.can_run == 'true' && steps.target.outputs.skip == 'false'
-        run: |
-          npm run check
-          npm run build
-          uv run --frozen python scripts/check_site.py
-
-      - name: Obre o actualitza la Pull Request de l'edició mensual
-        if: steps.target.outputs.can_run == 'true' && steps.target.outputs.skip == 'false'
+      - name: Recupera el dossier de tot el mes en privat
+        id: evidence
+        if: steps.period.outputs.skip != 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TARGET_TOWN: ${{ steps.target.outputs.town }}
-          TARGET_MONTH: ${{ steps.target.outputs.month }}
-          TARGET_BRANCH: ${{ steps.target.outputs.branch }}
-          TARGET_FILE: ${{ steps.target.outputs.file }}
+          D1_READ_TOKEN: ${{ secrets.D1_READ_TOKEN }}
+          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git fetch --quiet origin "+refs/heads/$TARGET_BRANCH:refs/remotes/origin/$TARGET_BRANCH" || true
-          expected=$(git rev-parse --verify "refs/remotes/origin/$TARGET_BRANCH" 2>/dev/null || true)
-          git checkout -B "$TARGET_BRANCH"
-          git add "$TARGET_FILE"
-          if git diff --cached --quiet; then
-            echo "Cap canvi a $TARGET_FILE."
-            exit 0
+          umask 077
+          if ! uv run --frozen python -m pipeline.evidence "$TOWN" --month "$MONTH" --output "$PRIVATE_DIR" >/dev/null 2>&1; then
+            echo "::error::No s'ha pogut preparar el dossier privat."
+            exit 1
           fi
-          git commit -m "chore(edicio): proposta mensual $TARGET_TOWN $TARGET_MONTH"
-          git push --force-with-lease="refs/heads/$TARGET_BRANCH:$expected" origin "HEAD:refs/heads/$TARGET_BRANCH"
-          pr_title="Edició mensual · $TARGET_TOWN ($TARGET_MONTH)"
-          pr_body="var/$TARGET_TOWN/$TARGET_MONTH.pr.md"
-          existing=$(gh pr list --head "$TARGET_BRANCH" --state open --json number --jq '.[0].number // empty')
-          if [ -n "$existing" ]; then
-            gh pr edit "$existing" --title "$pr_title" --body-file "$pr_body"
-          else
-            gh pr create --base main --head "$TARGET_BRANCH" --title "$pr_title" --body-file "$pr_body"
+
+      - name: Redacta i contrasta el número amb el dossier
+        id: writer
+        if: steps.period.outputs.skip != 'true'
+        env:
+          REVIEW_POLICY_APPROVED: ${{ vars.REVIEW_POLICY_APPROVED }}
+          REVIEW_SOURCE_URLS: ${{ vars.REVIEW_SOURCE_URLS }}
+          AI_PROVIDER: ${{ vars.AI_PROVIDER }}
+          AI_MODEL: ${{ vars.AI_MODEL }}
+          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          GEMINI_API_KEY: ${{ vars.AI_PROVIDER == 'gemini' && secrets.GEMINI_API_KEY || '' }}
+          OPENROUTER_API_KEY: ${{ vars.AI_PROVIDER == 'openrouter' && secrets.OPENROUTER_API_KEY || '' }}
+          AI_TOKEN: ${{ vars.AI_PROVIDER == 'cloudflare' && secrets.AI_TOKEN || '' }}
+        run: |
+          umask 077
+          if [ "$REVIEW_POLICY_APPROVED" != "yes" ]; then
+            echo "::error::Falta l’aprovació de la política de fonts abans de contactar el proveïdor d’IA."
+            exit 1
           fi
+          case "$AI_PROVIDER" in
+            gemini|openrouter|cloudflare) ;;
+            *) echo "::error::Selecciona explícitament un proveïdor d'IA autoritzat."; exit 1 ;;
+          esac
+          if ! uv run --frozen python -m pipeline.evidence_writer "$PRIVATE_DIR/evidence.json" --out-dir "$PRIVATE_DIR/redaccio" >/dev/null 2>&1; then
+            echo "::error::La redacció o la validació no ha acabat. No s'enviarà cap edició."
+            exit 1
+          fi
+
+      - name: Prova manual sense enviament ni publicació
+        id: preflight
+        if: github.event_name == 'workflow_dispatch'
+        run: uv run --frozen python -m pipeline.private_delivery prepare "$TOWN" "$MONTH" "$PRIVATE_DIR"
+
+      - name: Envia només la lectura validada i el manifest a la bústia privada
+        id: send
+        if: github.event_name == 'schedule' && steps.period.outputs.skip != 'true'
+        env:
+          REVIEW_POLICY_APPROVED: ${{ vars.REVIEW_POLICY_APPROVED }}
+          REVIEW_SMTP_HOST: ${{ secrets.REVIEW_SMTP_HOST }}
+          REVIEW_SMTP_PORT: ${{ secrets.REVIEW_SMTP_PORT }}
+          REVIEW_SMTP_USER: ${{ secrets.REVIEW_SMTP_USER }}
+          REVIEW_SMTP_PASSWORD: ${{ secrets.REVIEW_SMTP_PASSWORD }}
+          REVIEW_SMTP_FROM: ${{ secrets.REVIEW_SMTP_FROM }}
+          REVIEW_SMTP_TO: ${{ secrets.REVIEW_SMTP_TO }}
+        run: uv run --frozen python -m pipeline.private_delivery prepare "$TOWN" "$MONTH" "$PRIVATE_DIR" --send
+
+      - name: Avisa en privat si ha fallat la preparació
+        if: failure() && github.event_name == 'schedule' && steps.inbox.outcome == 'success' && (steps.evidence.outcome == 'failure' || steps.writer.outcome == 'failure')
+        env:
+          REVIEW_POLICY_APPROVED: ${{ vars.REVIEW_POLICY_APPROVED }}
+          REVIEW_SMTP_HOST: ${{ secrets.REVIEW_SMTP_HOST }}
+          REVIEW_SMTP_PORT: ${{ secrets.REVIEW_SMTP_PORT }}
+          REVIEW_SMTP_USER: ${{ secrets.REVIEW_SMTP_USER }}
+          REVIEW_SMTP_PASSWORD: ${{ secrets.REVIEW_SMTP_PASSWORD }}
+          REVIEW_SMTP_FROM: ${{ secrets.REVIEW_SMTP_FROM }}
+          REVIEW_SMTP_TO: ${{ secrets.REVIEW_SMTP_TO }}
+        run: uv run --frozen python -m pipeline.private_delivery failure "$TOWN" "$MONTH"
+      # Hosted runner is destroyed after the job. No upload/cache, git write,
+      # public summary, deployment or private contents in provider error logs.

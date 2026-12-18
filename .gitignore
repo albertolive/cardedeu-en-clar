@@ -10,3 +10,4 @@ var/
 !.env.example
 .wrangler/
 .DS_Store
+municipis/*/edicions/.approved-*.tmp

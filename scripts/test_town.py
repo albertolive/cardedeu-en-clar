@@ -2,7 +2,9 @@
 
 import json
 import os
+import re
 import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -25,7 +27,7 @@ with TemporaryDirectory(prefix="vila-", dir="municipis") as fixture:
                     "timezone": "Europe/Madrid",
                     "manual": [],
                     "feeds": [],
-                    "newsletter": None,
+                    "newsletter": "https://example.org/newsletter",
                 }
             )
         )
@@ -54,11 +56,51 @@ with TemporaryDirectory(prefix="vila-", dir="municipis") as fixture:
                     }
                 )
             )
-        subprocess.run(
-            ["npm", "run", "build"],
-            check=True,
-            env={**os.environ, "SITE_URL": "https://example.invalid"},
-        )
+        site_env = {**os.environ, "SITE_URL": "https://MATARÓ.INVALID:443"}
+        ascii_host = "mataró.invalid".encode("idna").decode("ascii")
+        with TemporaryDirectory(prefix=".ignored-review-", dir="municipis") as hidden:
+            (Path(hidden) / "municipi.json").write_text("intentionally not a municipality")
+            subprocess.run(["npm", "run", "build"], check=True, env=site_env)
+            validator = [sys.executable, "scripts/check_site.py"]
+            subprocess.run(validator, check=True, env=site_env)
+            subprocess.run(
+                validator, check=True, env={**site_env, "SITE_URL": f"https://{ascii_host}"}
+            )
+            ambiguous = subprocess.run(
+                validator,
+                check=False,
+                env={**site_env, "SITE_URL": "https://faß.invalid"},
+                capture_output=True,
+                text=True,
+            )
+            assert ambiguous.returncode and "IDN ambigu" in ambiguous.stderr, ambiguous.stderr
+            front = Path("dist") / temp.name / "index.html"
+            complete = front.read_text()
+            canonical = re.search(r'<link rel="canonical"[^>]*>', complete)
+            assert canonical, "El build configurat ha de generar la canònica de la vila"
+            try:
+                for replacement, message in (
+                    ("", "cal una única URL canònica"),
+                    (canonical[0] * 2, "cal una única URL canònica"),
+                    (
+                        canonical[0].replace(f"//{ascii_host}", "//other.invalid"),
+                        "origen canònic diferent de SITE_URL",
+                    ),
+                    (
+                        canonical[0].replace(f"//{ascii_host}", f"//{ascii_host}:444"),
+                        "origen canònic diferent de SITE_URL",
+                    ),
+                ):
+                    assert replacement != canonical[0], replacement
+                    front.write_text(
+                        complete[: canonical.start()] + replacement + complete[canonical.end() :]
+                    )
+                    result = subprocess.run(
+                        validator, check=False, env=site_env, capture_output=True, text=True
+                    )
+                    assert result.returncode and message in result.stderr, result.stderr
+            finally:
+                front.write_text(complete)
         data = Path("dist") / temp.name
         assert "Text 02" in (data / "index.html").read_text()
         assert "Text 01" in (data / "temes/prova/index.html").read_text()

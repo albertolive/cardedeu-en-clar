@@ -95,35 +95,20 @@ CATEGORY_TO_SECTION = {
 
 SECTION_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Urbanisme", ("poum", "urbanistic", "planejament", "llicencia d'obres")),
-    ("Territori", ("serreta", "mobilitat", "rodalies", "carretera", "cami", "camins")),
+    ("Territori", ("mobilitat", "rodalies", "carretera", "cami", "camins")),
     ("Cures", ("ajuts habitatge", "prestacions", "atencio domiciliaria", "ajuda a domicili", "casals", "gent gran", "serveis socials", "violencies masclistes")),
     ("Ordenances", ("ordenanca", "reglament", "normativa", "preus publics", "taxes")),
     ("Participació", ("pressupostos participatius", "pressupost participatiu")),
     ("Diners públics", ("pressupost", "modificacio de credit", "modificacio credit", "modificacio pressupostaria", "subvencio", "suplement de credit", "credit extraordinari")),
     ("Serveis", ("fonts publiques", "asfaltatge", "voluminosos", "cubells", "clavegueram", "enllumenat", "neteja", "recollida porta a porta")),
-    ("Medi ambient", ("educacio ambiental", "peam", "residus", "reciclem", "reciclatge", "arbres", "riera", "torrent", "ambiental", "bomba de calor", "aerotermica", "energia")),
+    ("Medi ambient", ("educacio ambiental", "residus", "reciclem", "reciclatge", "arbres", "riera", "torrent", "ambiental", "bomba de calor", "aerotermica", "energia")),
     ("Educació", ("escola", "bressol", "institut", "preinscripcio", "matricula", "beques", "educacio")),
     ("Participació", ("consulta publica", "participacio", "eleccions", "votar", "regidores i regidors de barri", "regidores i regidors de barris", "ple municipal")),
-    ("Infància", ("esport", "esportiu", "infancia", "joves", "violencies en l'ambit esportiu", "gim10", "club")),
-    ("Ocupació", ("curs d'atencio", "formacio", "mongia", "borsa de treball", "proces de seleccio", "proces selectiu", "plantilla de personal", "mercat", "comerc")),
-    ("Cultura", ("museu", "exposicio", "teatre", "tac", "concert", "sibil", "fira", "biblioteca", "cultura", "documental", "nadal")),
+    ("Infància", ("esport", "esportiu", "infancia", "joves", "violencies en l'ambit esportiu", "club")),
+    ("Ocupació", ("curs d'atencio", "formacio", "borsa de treball", "proces de seleccio", "proces selectiu", "plantilla de personal", "mercat", "comerc")),
+    ("Cultura", ("museu", "exposicio", "teatre", "concert", "fira", "biblioteca", "cant", "cultura", "documental", "nadal")),
     ("Administració", ("butlleti municipal", "calendari", "ajuntament")),
 )
-
-TOPIC_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("El nou POUM", ("poum", "pla d'ordenacio urbanistica")),
-    ("La Serreta", ("serreta",)),
-    ("Escoles bressol", ("la granada", "escola bressol", "can serra", "els daus")),
-    ("Pressupost municipal", ("pressupost", "pressupostos", "modificacio credit", "modificacio de credit", "modificacio pressupostaria")),
-    ("Gestió dels residus", ("residus", "porta a porta", "voluminosos", "cubells", "reciclem")),
-    ("Atenció domiciliària", ("atencio domiciliaria", "ajuda a domicili")),
-    ("Eleccions municipals", ("eleccions municipals", "votar")),
-    ("Esport segur", ("violencies en l'ambit esportiu", "gim10")),
-    ("La Mongia", ("mongia", "atencio sociosanitaria")),
-    ("Arbres i rieres", ("vallforners", "torrent llibre", "plantacio", "arbres", "peam", "educacio ambiental")),
-    ("Agenda cultural", ("museu", "sibil", "tac", "fira de nadal", "biblioteca")),
-)
-
 
 def norm(text: str) -> str:
     decomposed = unicodedata.normalize("NFD", text.lower())
@@ -169,11 +154,8 @@ def clean_title(raw: str) -> str:
 def _match(
     rules: tuple[tuple[str, tuple[str, ...]], ...],
     haystack: str,
-    allowed: set[str] | None = None,
 ) -> str | None:
     for name, words in rules:
-        if allowed is not None and name not in allowed:
-            continue
         if any(_has_term(haystack, w) for w in words):
             return name
     return None
@@ -184,7 +166,7 @@ def classify(
     excerpt: str = "",
     *,
     category: str | None = None,
-    existing_topics: tuple[str, ...] = (),
+    approved_topic: str | None = None,
 ) -> dict[str, str | bool | None]:
     title_norm = norm(title)
     hay = norm(title + " " + excerpt[:500])
@@ -198,11 +180,8 @@ def classify(
         )
     section = section or _match(SECTION_RULES, hay) or "Administració"
 
-    allowed = set(existing_topics) if existing_topics else None
-    topic = _match(TOPIC_RULES, title_norm, allowed) or _match(TOPIC_RULES, hay, allowed)
-
     return {
         "section": section,
-        "topic": topic,
+        "topic": approved_topic,
         "public": is_public(title, excerpt),
     }

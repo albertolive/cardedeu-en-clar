@@ -1,0 +1,74 @@
+---
+import { nice, type Town } from '../lib/catalog';
+import { deadlineWindow, endsBeforeNextIssue } from '../lib/deadline-window';
+import Dates from './Dates.astro';
+import Icon from './Icon.astro';
+import Story from './Story.astro';
+
+interface Props {
+  town: Town;
+  issue: Town['editions'][number];
+  frontPage?: boolean;
+}
+
+const { town, issue, frontPage = false } = Astro.props;
+const actionableDates = town.dates.filter((d) => d.actionable);
+const showDates = frontPage && actionableDates.length > 0;
+const window = deadlineWindow(town.timezone);
+const hasUrgentDates = showDates && actionableDates.some((d) => endsBeforeNextIssue(d.end, window));
+const permalink = town.base + 'edicions/' + issue.key + '/';
+---
+
+<small>
+  Butlletí mensual · Núm. {issue.number} · <time datetime={issue.date}>{nice(issue.date)}</time>
+  {issue.pilot ? ' · Edició pilot' : ''}
+</small>
+<h1>{issue.title}</h1>
+<div class="actions">
+  {issue.pdf && (
+    <a class="btn" download href={issue.pdf}>
+      <Icon name="download" /> Descarrega el PDF
+    </a>
+  )}
+  <button type="button" class="more" id="print">
+    <Icon name="print" /> Imprimeix
+  </button>
+  {showDates && (
+    <a class="more" href="#_dates" data-deadlines-link hidden={!hasUrgentDates}>
+      Dates clau
+    </a>
+  )}
+  {frontPage && (
+    <a class="more" href={permalink}>
+      Enllaç permanent del número
+    </a>
+  )}
+</div>
+<details>
+  <summary>Índex del número · {issue.articles.length} articles</summary>
+  <nav aria-label="Articles d’aquest número">
+    {issue.articles.map((a) => (
+      <a href={'#' + a.slug}>{a.title}</a>
+    ))}
+  </nav>
+</details>
+{issue.articles.map((a, i) => (
+  <>
+    <Story item={a} town={town} illustrated={i === 0} />
+    {i === 0 && showDates && (
+      <aside id="_dates" aria-labelledby="_dates-title" data-deadlines-panel hidden={!hasUrgentDates}>
+        <h2 id="_dates-title">Dates clau per actuar</h2>
+        <Dates town={town} compact />
+        <a class="more" href={town.base + 'terminis/'}>
+          Consulta tots els terminis <Icon name="arrow" />
+        </a>
+      </aside>
+    )}
+  </>
+))}
+
+<style>
+  [data-deadlines-link][hidden] {
+    display: none;
+  }
+</style>

@@ -2,14 +2,36 @@
 
 import itertools
 import json
+import os
 import re
+import unicodedata
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
 from defusedxml.ElementTree import parse
 
+
+def origin(parts):
+    host = parts.hostname
+    if host and not host.isascii():
+        name = unicodedata.normalize("NFC", host)
+        try:
+            ascii_host = name.encode("idna")
+            # Python's stdlib IDNA mapping can be lossy compared with WHATWG.
+            # Do not silently equate those names; use explicit ASCII/Punycode.
+            if ascii_host.decode("idna") != name:
+                raise ValueError
+        except ValueError:
+            raise ValueError("IDN ambigu: posa el domini ASCII/Punycode a SITE_URL") from None
+        host = ascii_host.decode("ascii")
+    default_port = {"http": 80, "https": 443}.get(parts.scheme)
+    return parts.scheme, host, parts.port if parts.port is not None else default_port
+
+
 root = Path("dist")
+site_url = os.environ.get("SITE_URL", "").strip()
+configured = bool(site_url or list(root.glob("*/rss.xml")))
 pages = sorted(root.rglob("*.html"))
 assert pages and (root / "index.html").exists(), "Falta dist/index.html"
 assert (root / "robots.txt").is_file(), "Falta dist/robots.txt"
@@ -22,7 +44,10 @@ for file in pages:
     desc = soup.find("meta", attrs={"name": "description"})
     assert desc and desc.get("content", "").strip(), (file, "falta meta description")
     viewport = soup.find("meta", attrs={"name": "viewport"})
-    assert viewport and "initial-scale=1" in viewport.get("content", ""), (file, "viewport incomplet")
+    assert viewport and "initial-scale=1" in viewport.get("content", ""), (
+        file,
+        "viewport incomplet",
+    )
     assert len(soup.select("h1")) == 1, file
 
     levels = [int(h.name[1]) for h in soup.find_all(re.compile(r"^h[1-6]$"))]
@@ -30,7 +55,11 @@ for file in pages:
         assert curr <= prev + 1, (file, f"salt de capçalera h{prev}->h{curr}")
 
     for img in soup.select("img"):
-        assert img.get("width") and img.get("height"), (file, "img sense width/height", img.get("src"))
+        assert img.get("width") and img.get("height"), (
+            file,
+            "img sense width/height",
+            img.get("src"),
+        )
         src = img.get("src") or ""
         if src.startswith("https://"):
             assert img.get("referrerpolicy") == "no-referrer", (
@@ -51,6 +80,66 @@ for file in pages:
             if node.name == "a":
                 rel = " ".join(node.get("rel") or [])
                 assert "noopener" in rel, (file, "enllaç extern sense rel=noopener", path)
+
+# The reader gets the complete latest approved issue without navigating through the archive.
+for town_file in sorted(Path("municipis").glob("*/municipi.json")):
+    folder = town_file.parent
+    town = folder.name
+    if town.startswith("."):
+        continue  # Match src/lib/catalog.ts: hidden directories aren't municipalities.
+    editions = sorted(
+        ((f.stem, json.loads(f.read_text())) for f in (folder / "edicions").glob("*.json")),
+        key=lambda e: e[1]["date"],
+        reverse=True,
+    )
+    key, latest = editions[0]
+    dated_path = f"/{town}/edicions/{key}/"
+    dated = BeautifulSoup((root / dated_path[1:] / "index.html").read_text(), "html.parser")
+    town_page = BeautifulSoup((root / town / "index.html").read_text(), "html.parser")
+    assert town_page.h1.get_text(strip=True) == latest["title"], town
+    nav = town_page.select_one("header nav")
+    assert not nav.select(f'a[href="/{town}/actualitat/"]'), town
+    assert (town_page.select_one(f'header a[href="/{town}/butlleti/"]') is not None) == bool(
+        json.loads(town_file.read_text())["newsletter"]
+    ), town
+    assert not town_page.select(".radar-item"), town
+    expected = [a["slug"] for a in latest["articles"]]
+    for version in (town_page, dated):
+        assert [s["id"] for s in version.select("article.story")] == expected, town
+        assert [a["href"] for a in version.select("nav[aria-label] a[href^='#']")] == [
+            "#" + slug for slug in expected
+        ], town
+        for article, story in zip(latest["articles"], version.select("article.story"), strict=True):
+            assert [p.get_text(strip=True) for p in story.select("p:not(.intro)")] == article[
+                "paragraphs"
+            ], (town, article["slug"])
+        pdfs = [a["href"] for a in version.select("main a[download]")]
+        assert pdfs == ([latest["pdf"]] if latest["pdf"] else []), (town, pdfs)
+        canonical = version.select('link[rel~="canonical"]')
+        if configured:
+            assert len(canonical) == 1, (town, "cal una única URL canònica", canonical)
+            dst = urlsplit(canonical[0].get("href", ""))
+            assert dst.path == dated_path, (town, canonical)
+            if site_url:
+                site = urlsplit(site_url)
+                assert (
+                    dst.username is None and dst.password is None and origin(dst) == origin(site)
+                ), (town, "origen canònic diferent de SITE_URL", canonical)
+        else:
+            assert not canonical, (town, "URL canònica sense SITE_URL", canonical)
+    official = {
+        d["url"] for d in json.loads((folder / "terminis.json").read_text()) if d.get("actionable")
+    }
+    assert {a["href"] for a in town_page.select(".date-row .dtitle")} == official, town
+    home_href = nav.select_one('a[aria-current="page"]')["href"]
+    landing = root / home_href.lstrip("/") / "index.html"
+    home_soup = BeautifulSoup(landing.read_text(), "html.parser")
+    assert home_soup.main == town_page.main, town
+    archive = BeautifulSoup((root / town / "edicions/index.html").read_text(), "html.parser")
+    assert archive.select_one(f'main a.btn[href="{home_href}"]'), town
+    assert [a["href"] for a in archive.select(".archive .listing")] == [
+        f"/{town}/edicions/{k}/" for k, _ in editions[1:]
+    ], town
 
 for file in root.glob("*/cerca.json"):
     entries = json.loads(file.read_text())

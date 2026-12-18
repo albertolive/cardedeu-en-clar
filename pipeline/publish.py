@@ -115,7 +115,7 @@ def build_novetats(db, town, *, now=None) -> list[dict]:
     now = now or datetime.now(UTC)
     today = now.astimezone(tz).date().isoformat()
     cutoff = (now.astimezone(tz).date() - timedelta(days=LOOKBACK_DAYS)).isoformat()
-    known, existing_topics = history(town)
+    known, _ = history(town)
     corrections = {
         entry["url"]: entry
         for entry in cfg.get("corrections", [])
@@ -162,11 +162,12 @@ def build_novetats(db, town, *, now=None) -> list[dict]:
             continue
 
         title = clean_title(r["title"])
+        known_match = known.get(url)
         routed = classify(
             title,
             r["excerpt"] or "",
             category=r["category"],
-            existing_topics=existing_topics,
+            approved_topic=known_match[1] if known_match else None,
         )
         if not routed["public"]:
             continue
@@ -184,8 +185,7 @@ def build_novetats(db, town, *, now=None) -> list[dict]:
 
         note_obj = parse_note(r["summary"])
         section = resolve_section(routed, note_obj)
-        known_match = known.get(url)
-        topic = (known_match[1] if known_match else None) or routed["topic"]
+        topic = routed["topic"]
         note = _factual_note(r, expires)
         if corr and corr.get("note"):
             corr_note = _fit_text(corr["note"].strip(), 320)

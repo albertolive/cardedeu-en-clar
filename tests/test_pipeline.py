@@ -281,18 +281,20 @@ class PipelineTests(TestCase):
         res = collect(self.db, "cardedeu", fake_fetch, settings=multi_cfg, now=NOW)
         self.assertEqual(res["errors"], {})
         self.assertEqual(res["changes"], 3)
-        items = build_novetats(self.db, "cardedeu", now=NOW)
+        approved_url = "https://bop.diba.cat/anunci/4024848/poum-cardedeu"
+        with patch(
+            "pipeline.publish.history",
+            return_value=({approved_url: ("2026-12-17", "El nou POUM")}, ("El nou POUM",)),
+        ):
+            items = build_novetats(self.db, "cardedeu", now=NOW)
         self.assertEqual(len(items), 3)
         by_url = {it["sourceUrl"]: it for it in items}
         et_item = next(it for it in items if it["source"] == "e-Tauler")
         self.assertEqual(et_item["expires"], "2027-01-27")
-        self.assertEqual(et_item["topic"], "Gestió dels residus")
-        self.assertEqual(
-            by_url["https://bop.diba.cat/anunci/4024848/poum-cardedeu"]["topic"], "El nou POUM"
-        )
-        self.assertEqual(
-            by_url["https://bop.diba.cat/anunci/4024900/pressupost-cardedeu"]["topic"],
-            "Pressupost municipal",
+        self.assertIsNone(et_item["topic"])
+        self.assertEqual(by_url[approved_url]["topic"], "El nou POUM")
+        self.assertIsNone(
+            by_url["https://bop.diba.cat/anunci/4024900/pressupost-cardedeu"]["topic"]
         )
 
         bad_db = Local(":memory:")
@@ -341,10 +343,14 @@ class PipelineTests(TestCase):
         )
         routed = classify(
             "Aprovació del programa de participació del POUM",
-            existing_topics=("El nou POUM", "Gestió dels residus"),
         )
         self.assertEqual(routed["section"], "Urbanisme")
-        self.assertEqual(routed["topic"], "El nou POUM")
+        self.assertIsNone(routed["topic"])
+        self.assertIsNone(classify("Una escola prop de la Granada")["topic"])
+        self.assertEqual(
+            classify("Nou dossier d’interès", approved_topic="L’observatori del torrent")["topic"],
+            "L’observatori del torrent",
+        )
         self.assertEqual(classify("Pressupostos participatius 2027")["section"], "Participació")
         self.assertEqual(classify("Pressupost participatiu de joves")["section"], "Participació")
         self.assertEqual(
@@ -742,7 +748,9 @@ class PipelineTests(TestCase):
         self.assertEqual(res.provider, "gemini")
         self.assertEqual(res.model, "gemini-3.8-flash")
         self.assertEqual(len(res.tried), 1)
-        self.assertEqual(seen_models, [("gemini", "gemini-4-hydrogen"), ("gemini", "gemini-3.8-flash")])
+        self.assertEqual(
+            seen_models, [("gemini", "gemini-4-hydrogen"), ("gemini", "gemini-3.8-flash")]
+        )
 
         with self.assertRaises(RuntimeError):
             complete_json("sys", "usr", Note, env={})
@@ -866,8 +874,20 @@ class PipelineTests(TestCase):
                     art["image"], "https://www.cardedeu.cat/media/repository/imatges/poum.jpg"
                 )
                 self.assertEqual(art["imageCredit"], "Ajuntament de Cardedeu")
+                self.assertEqual(target, var_dir / "private/cardedeu/legacy/2027-01.json")
                 self.assertTrue(target.is_file())
-                self.assertTrue((var_dir / "cardedeu" / "2027-01.pr.md").is_file())
+                self.assertFalse((tdir / "edicions/2027-01.json").exists())
+                with self.assertRaises(RuntimeError):
+                    compose_edition(self.db, "cardedeu", "2026-12", force=True)
+                self.assertEqual(
+                    (tdir / "edicions/2026-12.json").read_bytes(),
+                    (ROOT / "municipis/cardedeu/edicions/2026-12.json").read_bytes(),
+                )
+                sidecar = target.with_suffix(".pr.md")
+                self.assertTrue(sidecar.is_file())
+                self.assertEqual(sidecar.stat().st_mode & 0o777, 0o600)
+                self.assertEqual(target.parent.stat().st_mode & 0o777, 0o700)
+                self.assertFalse((var_dir / "cardedeu" / "2027-01.pr.md").exists())
                 sent_urls = {d["url"] for d in sent_payloads[0]["documents"]}
                 self.assertEqual(sent_urls, {url_ok})
                 with self.assertRaises(FileExistsError):
@@ -890,22 +910,22 @@ class PipelineTests(TestCase):
 
     def test_round1_review_hardening_cases(self):
         dup_img_html = (
-            b'<html><body><main>'
+            b"<html><body><main>"
             b'<img src="/media/repository/imatges/foto.jpg" alt="">'
             b'<figure><img src="/media/repository/imatges/foto.jpg" alt="Vista">'
-            b'<figcaption>Foto amb drets d\'autor de tercers</figcaption></figure>'
-            b'</main></body></html>'
+            b"<figcaption>Foto amb drets d'autor de tercers</figcaption></figure>"
+            b"</main></body></html>"
         )
         self.assertEqual(
-            article_image(
-                dup_img_html, "https://www.cardedeu.cat/actualitat/noticies/demo.html"
-            ),
+            article_image(dup_img_html, "https://www.cardedeu.cat/actualitat/noticies/demo.html"),
             (None, None),
         )
 
         long_url = "https://www.cardedeu.cat/media/" + ("a" * 490) + ".jpg"
         self.assertIsNone(
-            is_reusable_image(long_url, "Foto", "https://www.cardedeu.cat/actualitat/noticies/a.html")
+            is_reusable_image(
+                long_url, "Foto", "https://www.cardedeu.cat/actualitat/noticies/a.html"
+            )
         )
 
         with self.assertRaises(RuntimeError):
@@ -1089,7 +1109,9 @@ class PipelineTests(TestCase):
 
         self.assertEqual(len(calls), 4)
         self.assertEqual([p for p, _ in calls[:3]], ["gemini", "openrouter", "cloudflare"])
-        self.assertEqual(len(self.db.execute("SELECT * FROM rejected_notes WHERE town='cardedeu'")), 1)
+        self.assertEqual(
+            len(self.db.execute("SELECT * FROM rejected_notes WHERE town='cardedeu'")), 1
+        )
         self.assertEqual(len(self.db.execute("SELECT * FROM summaries WHERE town='cardedeu'")), 1)
         usage = self.db.execute("SELECT attempts FROM quota")[0]["attempts"]
         self.assertEqual(usage, 4)

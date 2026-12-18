@@ -6,7 +6,7 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "test": "uv run --frozen python -m unittest discover -s tests -v",
+    "test": "node --test scripts/test_deadlines.mjs && uv run --frozen python -m unittest discover -s tests -v",
     "check": "astro check",
     "format": "prettier --write src astro.config.mjs && uv run --frozen ruff format pipeline tests"
   },

@@ -36,17 +36,24 @@ class Local:
 
 
 class D1:
-    def __init__(self):
+    def __init__(self, *, read_only=False):
+        self.read_only = read_only
         account = os.environ["CF_ACCOUNT_ID"]
         database = os.environ["D1_DATABASE_ID"]
         self.url = (
             f"https://api.cloudflare.com/client/v4/accounts/{account}/d1/database/{database}/query"
         )
         self.client = httpx.Client(
-            headers={"Authorization": "Bearer " + os.environ["D1_TOKEN"]}, timeout=35
+            headers={
+                "Authorization": "Bearer "
+                + os.environ["D1_READ_TOKEN" if read_only else "D1_TOKEN"]
+            },
+            timeout=35,
         )
 
     def execute(self, sql, *params):
+        if self.read_only and (not re.match(r"^\s*SELECT\s", sql, re.IGNORECASE) or ";" in sql):
+            raise ValueError("L’accés de lectura només admet una consulta SELECT")
         response = self.client.post(self.url, json={"sql": sql, "params": params})
         response.raise_for_status()
         payload = response.json()

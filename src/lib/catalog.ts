@@ -69,7 +69,8 @@ const deadline = z.object({
   start: z.iso.date().nullable(),
   end: z.iso.date(),
   url,
-  article: text,
+  article: text.nullable(),
+  actionable: z.boolean().optional(),
 });
 
 const novetat = z.object({
@@ -149,6 +150,7 @@ export interface CombinedDeadline {
   url: string;
   article: string | null;
   origin: 'editorial' | 'e-Tauler';
+  actionable?: boolean;
   section?: string;
 }
 
@@ -213,7 +215,7 @@ function load(id: string) {
     .parse(read(dir + 'terminis.json'))
     .sort((a, b) => a.end.localeCompare(b.end));
   for (const d of dates)
-    if ((d.start && d.start > d.end) || !keys.has(d.article))
+    if ((d.start && d.start > d.end) || (d.article !== null && !keys.has(d.article)))
       throw Error('Termini invàlid: ' + d.title);
 
   const knownUrls = new Set(dates.map((d) => d.url));
