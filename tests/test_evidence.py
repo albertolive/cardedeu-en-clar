@@ -235,6 +235,57 @@ class EvidenceTests(unittest.TestCase):
             published_html(b'<main><time datetime="2027-01-12">Termini</time></main>')
         )
 
+    def test_publication_requires_metadata_or_a_bare_date_by_the_heading(self):
+        for body in (
+            '<main><h1>Avís</h1><p class="date">Termini: 12 de gener de 2027</p></main>',
+            '<main><h1>Agenda</h1><div class="detall-data">Concert: 12 de gener de 2027</div></main>',
+            '<main><h1>Agenda</h1><p>Programa</p><p class="date">12 de gener de 2027</p></main>',
+            "<main><h1>Agenda</h1><p>12 de gener de 2027</p></main>",
+        ):
+            self.assertIsNone(published_html(body.encode()))
+        self.assertEqual(
+            published_html(
+                '<main><h1>Avís</h1><div class="date">Dijous, 17 de desembre de 2026</div></main>'.encode()
+            ),
+            "2026-12-17",
+        )
+        self.assertEqual(
+            published_html(
+                '<main><p class="date">Data de publicació: 30 de desembre de 2026</p></main>'.encode()
+            ),
+            "2026-12-30",
+        )
+        self.assertIsNone(
+            published_html(
+                b'<meta name="x" property="article:published_time" content="2026-12-29">'
+                b'<time itemprop="datePublished" datetime="2026-12-30"></time>'
+            )
+        )
+
+    def test_explicit_offset_changes_local_day_but_pure_date_never_moves(self):
+        for raw, expected in (
+            ("2026-12-31T23:30:00Z", "2027-01-01"),
+            ("2027-01-01T00:30:00+03:00", "2026-12-31"),
+            ("2026-07-01T22:30:00+00:00", "2026-07-02"),
+            ("2026-12-31", "2026-12-31"),
+            ("2026-12-31T23:30:00", None),
+        ):
+            site = f'<meta property="article:published_time" content="{raw}">'.encode()
+            self.assertEqual(published_html(site), expected)
+
+    def test_native_pdf_text_does_not_assert_visual_coverage(self):
+        p = Passage(PDF, "Annex", NOW, "a" * 64, "Text natiu", 1, "2026-12-17", "native")
+        doc = {"url": PDF, "pages": [{"page": 1, "method": "native"}]}
+        preview = build_preview("cardedeu", MONTH, [doc], [p], [], captured_at=NOW)
+        self.assertEqual(preview["status"], "review_required")
+        self.assertEqual(
+            preview["coverage"],
+            [
+                {"url": PDF, "issue": "pdf_native_layer_unverified", "kind": "scope_limit"},
+            ],
+        )
+        self.assertIn("pdf_native_layer_unverified", render_preview(preview))
+
     def test_global_ocr_budget_applies_across_documents(self):
         native = ("text only available after OCR " * 7).encode()
         budget = OcrBudget(pages_remaining=1)
@@ -263,6 +314,67 @@ class EvidenceTests(unittest.TestCase):
         selected, _ = selected_passages([first, last], [], MONTH, coverage=coverage)
         self.assertEqual(selected, [first])
         self.assertEqual(coverage, [{"url": PDF, "pages": [40], "issue": "pdf_pages_not_selected"}])
+
+    def test_partial_selected_historical_or_undated_pdf_is_visible_in_both_modes(self):
+        current = SEED + "current.pdf"
+        irrelevant = SEED + "irrelevant.pdf"
+
+        def doc(url, publication):
+            return [
+                Passage(
+                    url,
+                    "Annex",
+                    NOW,
+                    "a" * 64,
+                    "L’observatori del torrent hi figura amb la descripció oficial signada.",
+                    1,
+                    publication,
+                    "native",
+                ),
+                Passage(
+                    url,
+                    "Annex",
+                    NOW,
+                    "a" * 64,
+                    "Una pàgina addicional sobre qüestions diferents.",
+                    2,
+                    publication,
+                    "native",
+                ),
+            ]
+
+        unmatched = Passage(
+            irrelevant,
+            "Un altre projecte",
+            NOW,
+            "b" * 64,
+            "Descripció d’un projecte diferent.",
+            2,
+            "2024-06-02",
+            "native",
+        )
+        expected = [
+            {"url": url, "pages": [2], "issue": "pdf_pages_not_selected"} for url in (PDF, current)
+        ]
+        for publication in (None, "2026-10-25"):
+            for include_month in (True, False):
+                with self.subTest(publication=publication, include_month=include_month):
+                    coverage = []
+                    chosen, _ = selected_passages(
+                        [*doc(PDF, publication), *doc(current, "2026-12-17"), unmatched],
+                        ["observatori del torrent"],
+                        MONTH,
+                        include_month=include_month,
+                        coverage=coverage,
+                    )
+                    self.assertEqual({(p.url, p.page) for p in chosen}, {(PDF, 1), (current, 1)})
+                    self.assertCountEqual(coverage, expected)
+                    preview = build_preview(
+                        "cardedeu", MONTH, [], chosen, coverage, captured_at=NOW
+                    )
+                    self.assertEqual(preview["status"], "review_required")
+                    self.assertTrue(all(c["kind"] == "scope_limit" for c in preview["coverage"]))
+                    self.assertEqual(render_preview(preview).count("pàgines 2"), 2)
 
     def test_pdf_ocr_passes_twenty_and_reports_technical_gaps(self):
         native = ("text from the native layer " * 7).encode()

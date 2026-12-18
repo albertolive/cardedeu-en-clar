@@ -356,6 +356,7 @@ _COVERAGE_LABELS = {
     "unreadable": "Pàgina il·legible",
     "page_limit": "Pàgina fora del límit de lectura",
     "pdf_pages_not_selected": "PDF amb pàgines no incloses al dossier de redacció",
+    "pdf_native_layer_unverified": "PDF llegit per la capa de text; imatges no verificades",
     "document_limit": "Límit de documents",
     "monthly_editorial_budget": "Límit de documents per a la redacció",
     "daily_ledger_unavailable": "Sense lectura del registre diari",

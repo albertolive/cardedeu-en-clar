@@ -155,56 +155,85 @@ def search_results(raw, url):
     return list(chosen)
 
 
-def published_html(raw):
+_PUBLICATION_LABEL = re.compile(
+    r"^(?:(?:data de )?publicaci[oó]|publica(?:t|da)(?: el)?)"
+    r"(?:\s*:\s*|\s+)",
+    re.IGNORECASE,
+)
+_WEEKDAYS = "dilluns|dimarts|dimecres|dijous|divendres|dissabte|diumenge"
+_LOCAL_DATE = re.compile(
+    rf"(?:({_WEEKDAYS}),\s*)?(\d{{1,2}})\s+d(?:e\s+|['’])("
+    + "|".join(MONTHS)
+    + r")\s+(?:de\s+|del\s+|d['’])(\d{4})",
+    re.IGNORECASE,
+)
+
+
+def _publication_date(text, timezone):
+    value = clean(text)
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        try:
+            return date.fromisoformat(value).isoformat()
+        except ValueError:
+            return None
+    if re.match(r"\d{4}-\d{2}-\d{2}[Tt ]", value):
+        try:
+            stamp = datetime.fromisoformat(value)
+        except ValueError:
+            return None
+        if stamp.utcoffset() is not None:
+            return stamp.astimezone(timezone).date().isoformat()
+        return None
+    if match := _LOCAL_DATE.fullmatch(value):
+        try:
+            return date(
+                int(match[4]), MONTHS.index(match[3].lower()) + 1, int(match[2])
+            ).isoformat()
+        except ValueError:
+            return None
+    return None
+
+
+def published_html(raw, timezone="Europe/Madrid"):
     soup = BeautifulSoup(raw, "html.parser")
+    tz = ZoneInfo(timezone)
     explicit = soup.select(
         'meta[property="article:published_time"], meta[itemprop="datePublished"], '
         'time[itemprop="datePublished"], main .published, main .data-publicacio'
     )
+
+    def value(tag):
+        return clean(tag.get("content") or tag.get("datetime") or tag.get_text(" ", strip=True))
+
+    def resolve(values):
+        return {day for text in values if (day := _publication_date(text, tz)) is not None}
+
+    days = resolve(_PUBLICATION_LABEL.sub("", value(tag)) for tag in explicit)
+    if days:
+        return next(iter(days)) if len(days) == 1 else None
     labelled = soup.select(
-        "article span.data, article span.date, main span.data, main span.date, "
-        "main p.date, main p.data, main div.date, main div.data, main .detall-data"
+        "main .date, main .data, main .detall-data, article .date, article .data"
     )
-    # A bare <time datetime> may be an event or deadline, not publication metadata.
-    for tag in [*explicit, *labelled]:
-        value = tag.get("content") or tag.get("datetime") or tag.get_text(" ", strip=True)
-        if re.search(r"actualitz", value, re.IGNORECASE):
-            continue
-        match = re.match(r"\d{4}-\d{2}-\d{2}", value.strip())
-        if match:
-            try:
-                return date.fromisoformat(match[0]).isoformat()
-            except ValueError:
-                continue
-        match = re.search(
-            r"\b(\d{1,2})\s+d(?:e\s+|['’])("
-            + "|".join(MONTHS)
-            + r")\s+(?:de\s+|del\s+|d['’])(\d{4})\b",
-            value,
-            re.IGNORECASE,
-        )
-        if match:
-            try:
-                return date(
-                    int(match[3]), MONTHS.index(match[2].lower()) + 1, int(match[1])
-                ).isoformat()
-            except ValueError:
-                continue
-    # Cardedeu renders the publication as its own short date line without a time element.
+    days = resolve(
+        _PUBLICATION_LABEL.sub("", text)
+        for tag in labelled
+        if _PUBLICATION_LABEL.match(text := value(tag))
+    )
+    if days:
+        return next(iter(days)) if len(days) == 1 else None
+
+    # Cardedeu uses its own short date line immediately after the article heading.
+    # Accept only a bare calendar date in that header, not a labelled event/date elsewhere.
     heading = soup.select_one("main h1") or soup.find("h1")
     if heading:
-        for sibling in list(heading.next_siblings)[:6]:
+        for sibling in heading.next_siblings:
             if isinstance(sibling, str):
                 continue
-            value = clean(sibling.get_text(" ", strip=True))
-            if len(value) < 70 and re.fullmatch(
-                r"(?:[\w]+, )?\d{1,2} d(?:e |['’])(?:" + "|".join(MONTHS) + r") (?:de |del )\d{4}",
-                value,
-                re.IGNORECASE,
-            ):
-                return published_html(
-                    ('<main><span class="date">' + value + "</span></main>").encode("utf-8")
-                )
+            if sibling.name == "div" and "date" in sibling.get("class", []):
+                raw_date = value(sibling)
+                if _LOCAL_DATE.fullmatch(raw_date) or re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw_date):
+                    return _publication_date(raw_date, tz)
+            break
     return None
 
 
@@ -565,7 +594,7 @@ def collect_evidence(
                     raise ValueError("La resposta no era un PDF")
                 pages = []
                 title, prose = html_passages(raw, effective)
-                live_pub = published_html(raw)
+                live_pub = published_html(raw, cfg.get("timezone", "Europe/Madrid"))
                 if pub and live_pub and pub != live_pub:
                     coverage.append(
                         {
@@ -824,11 +853,18 @@ def selected_passages(
         keys, missing = retrieve(passages, dossiers, month)
         for key in keys:
             selected.setdefault(key, indexed[key])
-    if coverage is not None and evaluated:
+    if coverage is not None:
         pages_selected = {}
         for passage in selected.values():
             if passage.page:
                 pages_selected.setdefault(passage.url, set()).add(passage.page)
+        # Accounts for partial PDFs found by dossier search, without warning on
+        # irrelevant older PDFs or counting monthly PDFs a second time.
+        additional_pdfs = pages_selected.keys() - evaluated.keys()
+        if additional_pdfs:
+            for passage in passages:
+                if passage.page and passage.url in additional_pdfs:
+                    evaluated.setdefault(passage.url, set()).add(passage.page)
         for url, pages in evaluated.items():
             omitted = pages - pages_selected.get(url, set())
             if omitted:
@@ -866,10 +902,20 @@ def verified_claims(suggested, passages):
 
 def build_preview(town, month, documents, selected, coverage, *, captured_at, suggested=None):
     claims, problems = verified_claims(suggested or SuggestedClaims(claims=[]), selected)
-    scope_codes = {"feed_history_not_guaranteed", "not_auto_discovered", "pdf_pages_not_selected"}
+    scope_codes = {
+        "feed_history_not_guaranteed",
+        "not_auto_discovered",
+        "pdf_pages_not_selected",
+        "pdf_native_layer_unverified",
+    }
+    selected_native = {p.url for p in selected if p.page and p.method == "native"}
+    pdf_limits = [
+        {"url": url, "issue": "pdf_native_layer_unverified"}
+        for url in sorted(selected_native & {doc["url"] for doc in documents if doc.get("pages")})
+    ]
     coverage = [
         {**item, "kind": "scope_limit" if item["issue"] in scope_codes else "incident"}
-        for item in [*coverage, *problems]
+        for item in [*coverage, *problems, *pdf_limits]
     ]
     return {
         "town": town,

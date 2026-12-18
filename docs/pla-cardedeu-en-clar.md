@@ -38,6 +38,10 @@ només perquè és al mateix barri o tracta del mateix tema.
    no llegides. El flux actual conserva fragments del principi i final i separa
    els adjunts; això no equival a llegir-los tots. Conservem l’evidència privada
    per pàgina, no aboquem PDFs anuals sencers al model ni al repositori.
+   Si una pàgina presenta una capçalera nativa prou llarga i un cos escanejat,
+   el cos pot quedar sense OCR. El dossier assenyala que només s’ha verificat
+   la capa de text i cal obrir les pàgines decisives abans de publicar.
+
 3. **Recuperació abans d’escriure.** Comencem amb la cerca oficial i un índex
    SQLite FTS5 de títols i passatges. Les pàgines i les dates es conserven al
    dossier; el filtre temporal s’aplica abans de cercar-hi. Les coincidències
