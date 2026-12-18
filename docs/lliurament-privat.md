@@ -19,17 +19,19 @@ El primer dia de cada mes a les **07:05 UTC** GitHub Actions intenta generar el 
 - El workflow té `contents: read`, no fa push/deploy i no desa el directori privat com a artifact o cache. Una fallada de dossier/redacció manté el workflow en vermell i, si hi ha una ruta SMTP configurada i aprovada, prova un avís genèric sense dades. Una fallada del mateix SMTP no es pot comunicar per aquest canal.
 - «Acceptat per SMTP» **no acredita recepció**. Confirma el primer correu a la bústia. Si el servidor ha acceptat el missatge però la connexió s’ha perdut, no se sap si arribarà: no hi ha reenviament automàtic. Un reintent d’una execució programada s’atura per no duplicar-lo. El mantenidor comprova primer la bústia i el registre del proveïdor; si confirma que no ha arribat, ha de regenerar **en privat** el dossier i la redacció en un directori nou, i només llavors usar expressament `uv run --frozen python -m pipeline.private_delivery prepare <vila> <mes> <directori-dossier> --send`. No es conserva cap còpia al runner per a un reenviament posterior.
   Per regenerar un mes que no s’ha rebut, en un entorn privat amb la política i
-  les credencials aprovades, executa els tres passos en ordre. La tercera ordre
-  és l’única que envia correu:
+  les credencials aprovades, executa aquest bloc. Si falla el dossier o la redacció,
+  s’atura abans del pas que envia correu:
 
 ```sh
-umask 077
-vila=cardedeu
-mes=2027-01 # Canvia’l pel mes que vols regenerar.
-directori="var/private/$vila/reintent-$mes-$(date +%Y%m%d-%H%M%S)"
-uv run --frozen python -m pipeline.evidence "$vila" --month "$mes" --output "$directori"
-uv run --frozen python -m pipeline.evidence_writer "$directori/evidence.json" --out-dir "$directori/redaccio"
-uv run --frozen python -m pipeline.private_delivery prepare "$vila" "$mes" "$directori" --send
+(
+  umask 077 || exit "$?"
+  vila=cardedeu
+  mes=2027-01 # Canvia’l pel mes que vols regenerar.
+  directori="var/private/$vila/reintent-$mes-$(date +%Y%m%d-%H%M%S)" || exit "$?"
+  uv run --frozen python -m pipeline.evidence "$vila" --month "$mes" --output "$directori" || exit "$?"
+  uv run --frozen python -m pipeline.evidence_writer "$directori/evidence.json" --out-dir "$directori/redaccio" || exit "$?"
+  uv run --frozen python -m pipeline.private_delivery prepare "$vila" "$mes" "$directori" --send
+)
 ```
 
 
