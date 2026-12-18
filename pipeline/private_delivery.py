@@ -7,6 +7,7 @@ import os
 import smtplib
 import ssl
 import sys
+import tempfile
 from datetime import date, datetime, timedelta
 from email.errors import HeaderParseError
 from email.headerregistry import Address
@@ -256,11 +257,25 @@ def stage_reviewed(town, month, source, approved_digest):
     except (ValueError, KeyError, TypeError):
         raise ReviewError("Cal un número públic revisat del mes, no un dossier privat.") from None
     target = town_dir(town) / "edicions" / f"{month}.json"
+    temp = None
     try:
-        with target.open("xb") as out:
-            out.write(raw)
+        # Keep unfinished bytes out of Astro's *.json input, on the same filesystem.
+        with tempfile.NamedTemporaryFile(
+            mode="wb", prefix=".approved-", suffix=".tmp", dir=target.parent, delete=False
+        ) as out:
+            temp = Path(out.name)
+            if out.write(raw) != len(raw):
+                raise OSError("No s'han escrit tots els bytes aprovats.")
+            out.flush()
+            os.fsync(out.fileno())
+        # A hard link publishes the complete file atomically and never clobbers a
+        # concurrently created edition, including the published pilot.
+        os.link(temp, target)
     except FileExistsError:
         raise ReviewError("Ja existeix un número per a aquest mes; no se sobreescriu.") from None
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
 
 
 def main():

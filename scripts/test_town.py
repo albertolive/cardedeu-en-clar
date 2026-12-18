@@ -56,12 +56,24 @@ with TemporaryDirectory(prefix="vila-", dir="municipis") as fixture:
                     }
                 )
             )
-        site_env = {**os.environ, "SITE_URL": "https://EXAMPLE.INVALID:443"}
+        site_env = {**os.environ, "SITE_URL": "https://MATARÓ.INVALID:443"}
+        ascii_host = "mataró.invalid".encode("idna").decode("ascii")
         with TemporaryDirectory(prefix=".ignored-review-", dir="municipis") as hidden:
             (Path(hidden) / "municipi.json").write_text("intentionally not a municipality")
             subprocess.run(["npm", "run", "build"], check=True, env=site_env)
             validator = [sys.executable, "scripts/check_site.py"]
             subprocess.run(validator, check=True, env=site_env)
+            subprocess.run(
+                validator, check=True, env={**site_env, "SITE_URL": f"https://{ascii_host}"}
+            )
+            ambiguous = subprocess.run(
+                validator,
+                check=False,
+                env={**site_env, "SITE_URL": "https://faß.invalid"},
+                capture_output=True,
+                text=True,
+            )
+            assert ambiguous.returncode and "IDN ambigu" in ambiguous.stderr, ambiguous.stderr
             front = Path("dist") / temp.name / "index.html"
             complete = front.read_text()
             canonical = re.search(r'<link rel="canonical"[^>]*>', complete)
@@ -71,11 +83,11 @@ with TemporaryDirectory(prefix="vila-", dir="municipis") as fixture:
                     ("", "cal una única URL canònica"),
                     (canonical[0] * 2, "cal una única URL canònica"),
                     (
-                        canonical[0].replace("//example.invalid", "//other.invalid"),
+                        canonical[0].replace(f"//{ascii_host}", "//other.invalid"),
                         "origen canònic diferent de SITE_URL",
                     ),
                     (
-                        canonical[0].replace("//example.invalid", "//example.invalid:444"),
+                        canonical[0].replace(f"//{ascii_host}", f"//{ascii_host}:444"),
                         "origen canònic diferent de SITE_URL",
                     ),
                 ):

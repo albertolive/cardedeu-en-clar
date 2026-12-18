@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from contextlib import contextmanager
 from datetime import date
 from email import policy
 from email.parser import BytesParser
@@ -302,6 +303,59 @@ class DeliveryTests(unittest.TestCase):
                             "cardedeu", "2026-12", src, hashlib.sha256(approved).hexdigest()
                         )
                     self.assertFalse((d / "edicions/2026-12.json").exists())
+
+    def test_staging_waits_for_complete_write_and_never_clobbers_a_racing_pilot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "edicions").mkdir()
+            pilot = (ROOT / "municipis/cardedeu/edicions/2026-12.json").read_bytes()
+            issue = json.loads(pilot)
+            issue["pilot"], issue["number"] = False, "01"
+            raw = json.dumps(issue).encode()
+            source = d / "approved.json"
+            source.write_bytes(raw)
+            target = d / "edicions/2026-12.json"
+            digest = hashlib.sha256(raw).hexdigest()
+            real_temp = tempfile.NamedTemporaryFile
+            real_link = os.link
+
+            @contextmanager
+            def partly_written(*args, **kwargs):
+                with real_temp(*args, **kwargs) as out:
+
+                    class FailingOutput:
+                        name = out.name
+
+                        def write(self, data):
+                            out.write(data[:12])
+                            out.flush()
+                            if target.exists():
+                                raise AssertionError("A partial edition was made visible")
+                            raise OSError("synthetic disk failure")
+
+                    yield FailingOutput()
+
+            with patch.object(delivery, "town_dir", return_value=d):
+                with (
+                    patch.object(delivery.tempfile, "NamedTemporaryFile", partly_written),
+                    self.assertRaisesRegex(OSError, "synthetic disk failure"),
+                ):
+                    delivery.stage_reviewed("cardedeu", "2026-12", source, digest)
+                self.assertEqual(list(target.parent.iterdir()), [])
+
+                def racing_link(temp, destination):
+                    self.assertFalse(destination.exists())
+                    self.assertEqual(Path(temp).read_bytes(), raw)
+                    destination.write_bytes(pilot)
+                    return real_link(temp, destination)
+
+                with (
+                    patch.object(delivery.os, "link", side_effect=racing_link),
+                    self.assertRaises(delivery.ReviewError),
+                ):
+                    delivery.stage_reviewed("cardedeu", "2026-12", source, digest)
+                self.assertEqual(target.read_bytes(), pilot)
+                self.assertEqual(list(target.parent.iterdir()), [target])
 
     def test_approval_is_byte_exact_and_never_replaces_a_published_number(self):
         with tempfile.TemporaryDirectory() as tmp:

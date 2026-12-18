@@ -4,6 +4,7 @@ import itertools
 import json
 import os
 import re
+import unicodedata
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -12,8 +13,20 @@ from defusedxml.ElementTree import parse
 
 
 def origin(parts):
+    host = parts.hostname
+    if host and not host.isascii():
+        name = unicodedata.normalize("NFC", host)
+        try:
+            ascii_host = name.encode("idna")
+            # Python's stdlib IDNA mapping can be lossy compared with WHATWG.
+            # Do not silently equate those names; use explicit ASCII/Punycode.
+            if ascii_host.decode("idna") != name:
+                raise ValueError
+        except ValueError:
+            raise ValueError("IDN ambigu: posa el domini ASCII/Punycode a SITE_URL") from None
+        host = ascii_host.decode("ascii")
     default_port = {"http": 80, "https": 443}.get(parts.scheme)
-    return parts.scheme, parts.hostname, parts.port if parts.port is not None else default_port
+    return parts.scheme, host, parts.port if parts.port is not None else default_port
 
 
 root = Path("dist")

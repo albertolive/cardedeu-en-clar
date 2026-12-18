@@ -244,12 +244,14 @@ def write_draft(raw, *, env=None, caller=None):
     try:
         data = json.loads(raw)
         index, excluded = source_index(data, rules=rules, require_effective_url=caller is None)
-        issues = Counter(
-            str(item["issue"]) for item in data["coverage"] if item.get("kind") != "scope_limit"
-        )
-        scope = Counter(
-            str(item["issue"]) for item in data["coverage"] if item.get("kind") == "scope_limit"
-        )
+        issues = Counter()
+        scope = Counter()
+        for item in data["coverage"]:
+            count = item.get("count", 1)
+            if type(count) is not int or count < 1:
+                raise ValueError("invalid coverage count")
+            bucket = scope if item.get("kind") == "scope_limit" else issues
+            bucket[str(item["issue"])] += count
     except (ValueError, KeyError, TypeError, AttributeError):
         return state("evidence_invalid"), None
     count = len(index)
@@ -354,6 +356,9 @@ _COVERAGE_LABELS = {
     "needs_ocr": "Pàgina que necessita OCR",
     "ocr_failed": "OCR fallit",
     "unreadable": "Pàgina il·legible",
+    "privacy_excluded_document": "Documents exclosos per privadesa",
+    "privacy_excluded_page": "Pàgines excloses per privadesa",
+    "privacy_excluded_block": "Fragments exclosos per privadesa",
     "page_limit": "Pàgina fora del límit de lectura",
     "pdf_pages_not_selected": "PDF amb pàgines no incloses al dossier de redacció",
     "pdf_native_layer_unverified": "PDF llegit per la capa de text; imatges no verificades",

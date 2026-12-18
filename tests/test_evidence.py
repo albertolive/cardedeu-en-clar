@@ -46,6 +46,55 @@ def page(title, day, body):
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_privacy_coverage_is_aggregated_without_text_or_location(self):
+        omitted_html = OFFICIAL + "/actualitat/private-path-marker"
+        omitted_pdf = OFFICIAL + "/media/private-pdf-marker.pdf"
+        private = "Llista provisional de persones admeses: PRIVATE-BODY-MARKER."
+        texts = {
+            omitted_html: page(private, "2026-12-19", "<p>Una dada que no es publica.</p>"),
+            SEED: page(
+                "Avís municipal",
+                "2026-12-20",
+                f"<p>{private}</p><p>El centre està obert al públic aquest mes.</p>",
+            ),
+            PDF: b"%PDF-1.6 mixed-public-and-private",
+            omitted_pdf: b"%PDF-1.6 entirely-private",
+        }
+
+        def pdf_pages(raw, **_):
+            if raw == texts[PDF]:
+                return [
+                    (1, "Informació pública contrastada del centre.", "native"),
+                    (2, private, "native"),
+                    (3, "", "unreadable"),
+                ]
+            return [(1, private, "native"), (2, "", "unreadable")]
+
+        with patch("pipeline.evidence.read_pdf", side_effect=pdf_pages):
+            docs, passages, covered = collect_evidence(
+                {"name": "Cardedeu"}, MONTH, texts.__getitem__, seeds=list(texts), captured_at=NOW
+            )
+        self.assertEqual({d["url"] for d in docs}, {SEED, PDF})
+        self.assertEqual({(p.url, p.page) for p in passages}, {(SEED, None), (PDF, 1)})
+        self.assertEqual(
+            [x for x in covered if x["issue"].startswith("privacy_")],
+            [
+                {"issue": "privacy_excluded_block", "count": 1},
+                {"issue": "privacy_excluded_document", "count": 1},
+                {"issue": "privacy_excluded_page", "count": 2},
+            ],
+        )
+        self.assertEqual(
+            [x for x in covered if x["issue"] == "unreadable"],
+            [{"url": PDF, "page": 3, "issue": "unreadable"}],
+        )
+        preview = build_preview("cardedeu", MONTH, docs, passages, covered, captured_at=NOW)
+        self.assertEqual(preview["status"], "incomplete")
+        for rendered in (str(preview), render_preview(preview)):
+            self.assertNotIn("PRIVATE-BODY-MARKER", rendered)
+            self.assertNotIn("private-path-marker", rendered)
+            self.assertNotIn("private-pdf-marker", rendered)
+
     def test_unknown_dossier_with_history_excludes_same_area(self):
         new = page(
             "L’observatori del torrent obre",

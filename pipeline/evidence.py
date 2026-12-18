@@ -550,6 +550,7 @@ def collect_evidence(
         ) as err:
             coverage.append({"url": url, "issue": type(err).__name__})
     visited = set()
+    privacy = Counter()
     while queued and len(visited) < max_documents:
         url, pub, parent, label, depth = queued.popleft()
         if url in visited:
@@ -560,11 +561,17 @@ def collect_evidence(
             effective = getattr(fetch, "effective_urls", {}).get(url, url)
             digest = hashlib.sha256(raw).hexdigest()
             date_origin = "parent_date" if parent and pub else None
+            document_coverage = []
+            start = len(passages)
+            filtered = False
             if b"%PDF-" in raw[:1024]:
                 pages = []
                 title = label or urlsplit(url).path.rsplit("/", 1)[-1]
+                if not is_public(title):
+                    privacy["privacy_excluded_document"] += 1
+                    continue
                 if not pub:
-                    coverage.append({"url": url, "issue": "publication_date_unknown"})
+                    document_coverage.append({"url": url, "issue": "publication_date_unknown"})
                 for n, text, how in read_pdf(
                     raw,
                     ocr=ocr,
@@ -572,31 +579,28 @@ def collect_evidence(
                     language=language,
                     budget=ocr_budget,
                 ):
+                    if text and not is_public(text):
+                        privacy["privacy_excluded_page"] += 1
+                        filtered = True
+                        continue
                     pages.append({"page": n, "method": how})
                     if not text:
-                        coverage.append({"url": url, "page": n, "issue": how})
+                        document_coverage.append({"url": url, "page": n, "issue": how})
                     for part in chunks(text):
-                        if is_public(title) and is_public(part):
-                            passages.append(
-                                Passage(
-                                    url,
-                                    label or urlsplit(url).path.rsplit("/", 1)[-1],
-                                    captured,
-                                    digest,
-                                    part,
-                                    n,
-                                    pub,
-                                    how,
-                                )
-                            )
+                        passages.append(Passage(url, title, captured, digest, part, n, pub, how))
+                if filtered and len(passages) == start:
+                    continue
             else:
                 if urlsplit(url).path.lower().endswith(".pdf"):
                     raise ValueError("La resposta no era un PDF")
                 pages = []
                 title, prose = html_passages(raw, effective)
+                if not is_public(title):
+                    privacy["privacy_excluded_document"] += 1
+                    continue
                 live_pub = published_html(raw, cfg.get("timezone", "Europe/Madrid"))
                 if pub and live_pub and pub != live_pub:
-                    coverage.append(
+                    document_coverage.append(
                         {
                             "url": url,
                             "issue": "publication_date_conflict",
@@ -608,20 +612,28 @@ def collect_evidence(
                 else:
                     pub = live_pub or pub
                 for part in prose:
-                    if is_public(title) and is_public(part):
-                        passages.append(Passage(url, title, captured, digest, part, published=pub))
+                    if not is_public(part):
+                        privacy["privacy_excluded_block"] += 1
+                        filtered = True
+                        continue
+                    passages.append(Passage(url, title, captured, digest, part, published=pub))
+                if filtered and len(passages) == start:
+                    continue
                 if not pub:
-                    coverage.append({"url": url, "issue": "publication_date_unknown"})
+                    document_coverage.append({"url": url, "issue": "publication_date_unknown"})
                 if depth < 1:
                     candidates = list(attachment_links(raw, effective))
                     # An edict can use a separate API descriptor for attachments.
                     if urlsplit(url).hostname == "tauler.seu-e.cat":
                         query = parse_qs(urlsplit(url).query)
                         if query.get("idEdicte") and query.get("idEns"):
-                            coverage.append({"url": url, "issue": "verify_etauler_api_attachments"})
+                            document_coverage.append(
+                                {"url": url, "issue": "verify_etauler_api_attachments"}
+                            )
                     queued.extend(
                         (link, pub, url, sublabel, depth + 1) for link, sublabel in candidates
                     )
+            coverage.extend(document_coverage)
             documents.append(
                 {
                     "url": url,
@@ -665,6 +677,8 @@ def collect_evidence(
                 coverage.append({"url": url, "issue": "ledger_excerpt_not_full_source"})
     if queued:
         coverage.append({"issue": "document_limit", "remaining": len(queued)})
+    # Never attach the rejected text, page number, URL or a per-document identifier.
+    coverage.extend({"issue": reason, "count": count} for reason, count in sorted(privacy.items()))
     return documents, passages, coverage
 
 
@@ -976,6 +990,8 @@ def render_preview(data):
         suffix = f" · pàg. {item['page']}" if item.get("page") else ""
         if item.get("pages"):
             suffix = " · pàgines " + ", ".join(str(n) for n in item["pages"])
+        if item.get("count"):
+            suffix += f" · recompte: {item['count']}"
         url = item.get("url")
         detail = f" · {link(url, 'font')}" if url else ""
         category = "Límit d’abast: " if item.get("kind") == "scope_limit" else "Incidència: "

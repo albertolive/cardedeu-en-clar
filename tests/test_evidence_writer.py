@@ -15,6 +15,7 @@ from pipeline.evidence import Passage
 from pipeline.evidence_writer import (
     allowed_source_rules,
     encode,
+    render,
     run,
     source_is_approved,
     suitable,
@@ -102,6 +103,15 @@ def generate(doc, payload):
 
 
 class TestWriter(unittest.TestCase):
+    def test_aggregate_privacy_count_is_transmitted_without_source_details(self):
+        doc = dossier()
+        doc["coverage"].append({"issue": "privacy_excluded_page", "count": 3})
+        status, draft = generate(doc, answer(doc))
+        self.assertEqual(status["status"], "private_draft")
+        self.assertEqual(draft["coverage_issues"]["privacy_excluded_page"], 3)
+        html = render(draft)
+        self.assertIn("Pàgines excloses per privadesa: 3", html)
+
     def test_links_quotes_and_unverified_entailment(self):
         doc = dossier()
         raw = material(doc)
