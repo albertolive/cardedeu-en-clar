@@ -8,6 +8,8 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from bs4 import BeautifulSoup
+
 with TemporaryDirectory(prefix="vila-", dir="municipis") as fixture:
     tmp = Path(fixture)
     # TemporaryDirectory may use underscores. Use a valid municipality slug.
@@ -56,6 +58,17 @@ with TemporaryDirectory(prefix="vila-", dir="municipis") as fixture:
                     }
                 )
             )
+        # Independent evidence is optional. Only render the kind that was verified.
+        decision = {"url": "https://example.org#page=1", "label": "Resolució", "date": "2026-01-01"}
+        debate = {"url": "https://example.org/video?t=10", "label": "Vídeo", "date": "2026-02-01"}
+        (temp / "fonts-del-ple.json").write_text(
+            json.dumps(
+                {
+                    "2026-01/tema": {"expedient": "Prova A", "decision": decision},
+                    "2026-02/tema": {"expedient": "Prova B", "debate": debate},
+                }
+            )
+        )
         site_env = {**os.environ, "SITE_URL": "https://EXAMPLE.INVALID:443"}
         with TemporaryDirectory(prefix=".ignored-review-", dir="municipis") as hidden:
             (Path(hidden) / "municipi.json").write_text("intentionally not a municipality")
@@ -94,6 +107,23 @@ with TemporaryDirectory(prefix="vila-", dir="municipis") as fixture:
         assert "Text 01" in (data / "temes/prova/index.html").read_text()
         assert "Cardedeu" not in (data / "cerca.json").read_text()
         assert "Text 02" not in (Path("dist") / "cardedeu/cerca.json").read_text()
+        for route, expected, label in (
+            ("edicions/2026-01", decision, "Què es va acordar"),
+            ("articles/2026-01/tema", decision, "Què es va acordar"),
+            ("", debate, "Què s’hi va dir"),
+            ("edicions/2026-02", debate, "Què s’hi va dir"),
+        ):
+            page = BeautifulSoup((data / route / "index.html").read_text(), "html.parser")
+            [link] = page.select("article [data-plenary] a")
+            assert (link["href"], link.b.get_text(), link.time["datetime"]) == (
+                expected["url"],
+                label,
+                expected["date"],
+            )
+            other = page.select("article .sources:not([data-plenary]) a")
+            assert [a["href"] for a in other] == (
+                [] if expected == decision else ["https://example.org"]
+            )
         print("Prova de dos municipis correcta. Torna a compilar per servir només dades reals.")
     finally:
         temp.rename(tmp)

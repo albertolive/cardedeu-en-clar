@@ -75,3 +75,19 @@ SITE_URL=https://cardedeu-en-clar.albertolivecorbella.workers.dev uv run --froze
 
 - `uv run --frozen python -m pipeline.backup` exporta totes les taules privades (`versions`, `summaries`, `checks`, `quota`, `rejected_notes`, `metadata`, `media`) a un fitxer SQLite amb comprovació d’integritat.
 - Per afegir un altre municipi, crea `municipis/<slug>/` amb `municipi.json`, `terminis.json` i una edició a `edicions/`. La prova `scripts/test_town.py` verifica l’aïllament de rutes i cercadors.
+
+### Fonts verificades d’un ple
+
+Opcionalment, `municipis/<vila>/fonts-del-ple.json` vincula un article publicat
+(`AAAA-MM/slug`) amb un expedient contrastat. Vegeu
+[el pilot de Cardedeu](municipis/cardedeu/fonts-del-ple.json). El mateix bloc
+surt a la portada del número, l’edició arxivada i l’article. No modifica el
+JSON ni el PDF de l’edició aprovada.
+
+- `debate`: punt exacte de la vídeo-acta. No acredita què es va aprovar.
+- `decision`: acord adoptat, amb pàgina quan es pugui; mai només una proposta
+  o un ordre del dia.
+- `publication`: publicació oficial posterior, només si acredita el mateix expedient.
+
+Cada font indica la data del fet que acredita, l’enllaç i una descripció.
+Omet les fonts no verificades. No relacionis expedients només pel nom del tema.
