@@ -531,7 +531,9 @@ def collect_evidence(
     ocr_budget=None,
     excluded_urls=None,
     skip_urls=frozenset(),
+    skip_pdf_captures=frozenset(),
 ):
+    pdf_captures = set(skip_pdf_captures)
     ocr_budget = ocr_budget if ocr_budget is not None else OcrBudget()
     captured = captured_at or datetime.now(UTC).isoformat()
     coverage, documents, passages = [], [], []
@@ -597,6 +599,11 @@ def collect_evidence(
                     privacy["privacy_excluded_document"] += 1
                     excluded_urls.update((url, effective))
                     continue
+                # A redirect alias can repeat the same snapshot. Keep new bytes and the
+                # same bytes under a different official final URL as distinct captures.
+                capture = (effective, digest)
+                if capture in pdf_captures:
+                    continue
                 if not pub:
                     document_coverage.append({"url": url, "issue": "publication_date_unknown"})
                 for n, text, how in read_pdf(
@@ -618,6 +625,7 @@ def collect_evidence(
                 if filtered and len(passages) == start:
                     excluded_urls.update((url, effective))
                     continue
+                pdf_captures.add(capture)
             else:
                 if urlsplit(url).path.lower().endswith(".pdf"):
                     raise ValueError("La resposta no era un PDF")
@@ -712,9 +720,10 @@ def collect_evidence(
                 # The daily database deliberately stores an excerpt, not the complete
                 # source. Never feed an unreadable or unverifiable excerpt to redaction.
                 coverage.append({"url": url, "issue": "ledger_excerpt_not_full_source"})
-    if queued:
-        coverage.append({"issue": "document_limit", "remaining": len(queued)})
     documents, passages = _without_excluded_sources(documents, passages, excluded_urls)
+    pending = {entry[0] for entry in queued} - visited - skip_urls - excluded_urls
+    if pending:
+        coverage.append({"issue": "document_limit", "remaining": len(pending)})
     coverage = [row for row in coverage if row.get("url") not in excluded_urls]
     # Never attach the rejected text, page number, URL or a per-document identifier.
     coverage.extend({"issue": reason, "count": count} for reason, count in sorted(privacy.items()))
@@ -757,6 +766,11 @@ def collect_history(
         excluded_urls=excluded_urls,
         # Also deduplicate attachments discovered while traversing newly found notices.
         skip_urls=known_urls,
+        skip_pdf_captures={
+            (doc["effective_url"], doc["sha256"])
+            for doc in known
+            if doc.get("effective_url") and doc.get("sha256")
+        },
     )
     return docs, passages, [*limited, *coverage]
 
@@ -981,6 +995,7 @@ def build_preview(town, month, documents, selected, coverage, *, captured_at, su
         "not_auto_discovered",
         "pdf_pages_not_selected",
         "pdf_native_layer_unverified",
+        "privacy_parent_attachments_not_reviewed",
     }
     selected_native = {p.url for p in selected if p.page and p.method == "native"}
     pdf_limits = [

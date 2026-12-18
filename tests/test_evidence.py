@@ -200,6 +200,94 @@ class EvidenceTests(unittest.TestCase):
             self.assertNotIn(marker, json.dumps(preview))
             self.assertNotIn(marker, render_preview(preview))
 
+    def test_history_deduplicates_verified_pdf_capture_but_keeps_new_bytes(self):
+        day = "2026-12-19"
+        final = OFFICIAL + "/media/final-annex.pdf"
+        alias = OFFICIAL + "/media/same-annex.pdf"
+        changed = OFFICIAL + "/media/revised-annex.pdf"
+        other = OFFICIAL + "/media/different-final-annex.pdf"
+        same_bytes = b"%PDF-1.6 same approved capture"
+        different_bytes = b"%PDF-1.6 later revised capture"
+        topic = "servei municipal del barri"
+        replies = {
+            PDF: same_bytes,
+            alias: same_bytes,
+            changed: different_bytes,
+            other: same_bytes,
+            HISTORY: page(
+                "Acord anterior",
+                "2024-06-02",
+                f'<a href="{alias}">Annex original</a><a href="{changed}">Esmena</a>'
+                f'<a href="{other}">Altre annex</a>',
+            ),
+            search_url(topic): f'<a href="{HISTORY}"><span class="title">Acord</span></a>'.encode(),
+        }
+
+        def fetch(url):
+            return replies[url]
+
+        fetch.effective_urls = {PDF: final, alias: final, changed: final}
+
+        def pages(raw, **_):
+            text = "Informació pública contrastada del centre durant el desembre."
+            return [(1, text, "native"), (2, "Llista provisional de persones admeses", "native")]
+
+        settings = {"name": "Cardedeu", "timezone": "Europe/Madrid", "feeds": []}
+        snapshots = [{"url": PDF, "published": day, "title": "Annex", "seen": NOW, "digest": "1"}]
+        budget = OcrBudget()
+        with patch("pipeline.evidence.read_pdf", side_effect=pages) as read:
+            docs, parts, coverage = collect_evidence(
+                settings, MONTH, fetch, snapshots=snapshots, ocr_budget=budget, captured_at=NOW
+            )
+            later_docs, later_parts, later_coverage = collect_history(
+                settings, MONTH, fetch, [topic], NOW, False, "cat", docs, budget
+            )
+        docs, parts = merge_history_evidence(docs, parts, later_docs, later_parts)
+        self.assertEqual({doc["url"] for doc in docs}, {PDF, changed, other, HISTORY})
+        self.assertEqual({p.url for p in parts}, {PDF, changed, other, HISTORY})
+        self.assertEqual(
+            [call.args[0] for call in read.call_args_list],
+            [same_bytes, different_bytes, same_bytes],
+        )
+        self.assertEqual(
+            sum(
+                row["count"]
+                for row in coverage + later_coverage
+                if row["issue"] == "privacy_excluded_page"
+            ),
+            3,
+        )
+
+    def test_document_limit_counts_distinct_pending_eligible_urls(self):
+        excluded = OFFICIAL + "/media/excluded.pdf"
+        fresh = OFFICIAL + "/media/one-pending.pdf"
+        known = (
+            f'<a href="{SEED}" type="application/pdf">Visitada</a>'
+            f'<a href="{excluded}">Exclosa</a><a href="{PDF}">Ja capturada</a>'
+        )
+        for n in (0, 1):
+            with self.subTest(pending=n):
+                body = "<p>La informació pública del nou servei municipal ja està disponible.</p>"
+                body += known
+                if n:
+                    body += f'<a href="{fresh}">Pendent</a>' * 2
+                fetch = unittest.mock.Mock(return_value=page("Avís", "2026-12-19", body))
+                fetch.effective_urls = {}
+                _, _, coverage = collect_evidence(
+                    {"name": "Cardedeu"},
+                    MONTH,
+                    fetch,
+                    seeds=[SEED],
+                    max_documents=1,
+                    skip_urls={PDF},
+                    excluded_urls={excluded},
+                )
+                fetch.assert_called_once_with(SEED)
+                expected = [{"issue": "document_limit", "remaining": 1}] if n else []
+                self.assertEqual(
+                    [row for row in coverage if row["issue"] == "document_limit"], expected
+                )
+
     def test_later_exclusion_removes_previous_redirect_alias_but_not_its_annex(self):
         day = "2026-12-19"
         url = OFFICIAL + "/actualitat/previous-private-alias"
@@ -700,7 +788,10 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(list(read_pdf(b"%PDF-1.6", runner=runner, ocr=False))[20][2], "needs_ocr")
 
     def test_scope_limits_are_visible_without_reporting_a_regression(self):
-        scope = [{"url": SEED, "issue": "not_auto_discovered"}]
+        scope = [
+            {"url": SEED, "issue": "not_auto_discovered"},
+            {"issue": "privacy_parent_attachments_not_reviewed", "kind": "scope_limit", "count": 1},
+        ]
         report = build_preview("cardedeu", MONTH, [], [], scope, captured_at=NOW)
         self.assertEqual(report["status"], "review_required")
         self.assertIn("Límit d’abast", render_preview(report))

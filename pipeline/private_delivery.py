@@ -8,6 +8,7 @@ import smtplib
 import ssl
 import sys
 import tempfile
+from contextlib import suppress
 from datetime import date, datetime, timedelta
 from email.errors import HeaderParseError
 from email.headerregistry import Address
@@ -280,7 +281,12 @@ def stage_reviewed(town, month, source, approved_digest):
             except OSError:
                 # The private, ignored temp file is not an edition. A cleanup error
                 # does not undo a successful link or supersede the original error.
-                print("Avís: no s’ha pogut eliminar un fitxer temporal privat.", file=sys.stderr)
+                with suppress(OSError, ValueError):
+                    print(
+                        "Avís: no s’ha pogut eliminar un fitxer temporal privat.",
+                        file=sys.stderr,
+                        flush=True,
+                    )
 
 
 def main():

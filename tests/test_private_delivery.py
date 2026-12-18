@@ -389,6 +389,28 @@ class DeliveryTests(unittest.TestCase):
             self.assertNotIn(str(d), error.getvalue())
             self.assertNotIn("test cleanup failure", error.getvalue())
 
+            with (
+                patch.object(delivery, "town_dir", return_value=d),
+                patch.object(Path, "unlink", autospec=True, side_effect=reject_cleanup),
+                patch("sys.stderr") as unavailable,
+            ):
+                unavailable.write.side_effect = BrokenPipeError("test stderr unavailable")
+                os.unlink(target)
+                delivery.stage_reviewed(
+                    "cardedeu", "2026-12", source, hashlib.sha256(raw).hexdigest()
+                )
+                self.assertEqual(target.read_bytes(), raw)
+
+                os.unlink(target)
+                with (
+                    patch.object(delivery.os, "link", side_effect=OSError("test original failure")),
+                    self.assertRaisesRegex(OSError, "test original failure"),
+                ):
+                    delivery.stage_reviewed(
+                        "cardedeu", "2026-12", source, hashlib.sha256(raw).hexdigest()
+                    )
+                self.assertFalse(target.exists())
+
     def test_approval_is_byte_exact_and_never_replaces_a_published_number(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
