@@ -495,6 +495,13 @@ def html_passages(raw, url):
     return title, prose or list(chunks(flat))
 
 
+def _forget_excluded_parents(documents, excluded_parents):
+    # The date may still be useful as inherited context, not primary evidence.
+    for doc in documents:
+        if doc.get("parent") in excluded_parents:
+            doc["parent"] = None
+
+
 def collect_evidence(
     cfg,
     month,
@@ -510,6 +517,7 @@ def collect_evidence(
     language="cat",
     snapshots=(),
     ocr_budget=None,
+    excluded_parents=None,
 ):
     ocr_budget = ocr_budget if ocr_budget is not None else OcrBudget()
     captured = captured_at or datetime.now(UTC).isoformat()
@@ -551,7 +559,7 @@ def collect_evidence(
             coverage.append({"url": url, "issue": type(err).__name__})
     visited = set()
     privacy = Counter()
-    excluded_parents = set()
+    excluded_parents = excluded_parents if excluded_parents is not None else set()
     while queued and len(visited) < max_documents:
         url, pub, parent, label, depth = queued.popleft()
         if url in visited:
@@ -682,17 +690,15 @@ def collect_evidence(
                 coverage.append({"url": url, "issue": "ledger_excerpt_not_full_source"})
     if queued:
         coverage.append({"issue": "document_limit", "remaining": len(queued)})
-    # A public annex may still use the parent's date for context. Do not retain
-    # a link to a privacy-excluded parent or promote that date to a primary one.
-    for doc in documents:
-        if doc["parent"] in excluded_parents:
-            doc["parent"] = None
+    _forget_excluded_parents(documents, excluded_parents)
     # Never attach the rejected text, page number, URL or a per-document identifier.
     coverage.extend({"issue": reason, "count": count} for reason, count in sorted(privacy.items()))
     return documents, passages, coverage
 
 
-def collect_history(cfg, month, fetch, aliases, captured, ocr, language, known, ocr_budget):
+def collect_history(
+    cfg, month, fetch, aliases, captured, ocr, language, known, ocr_budget, *, excluded_parents=None
+):
     seeds, limited, known_urls = [], [], {doc["url"] for doc in known}
     for alias in aliases:
         url = search_url(alias)
@@ -715,18 +721,21 @@ def collect_history(cfg, month, fetch, aliases, captured, ocr, language, known, 
         language=language,
         max_documents=30,
         ocr_budget=ocr_budget,
+        excluded_parents=excluded_parents,
     )
     return docs, passages, [*limited, *coverage]
 
 
-def merge_history_evidence(documents, passages, history_documents, history_passages):
+def merge_history_evidence(
+    documents, passages, history_documents, history_passages, *, excluded_parents=frozenset()
+):
     """Keep provenance from the primary collection when search re-finds a document."""
     known = {doc["url"] for doc in documents}
     novel = {doc["url"] for doc in history_documents} - known
-    return (
-        [*documents, *(doc for doc in history_documents if doc["url"] in novel)],
-        [*passages, *(part for part in history_passages if part.url in novel)],
-    )
+    merged = [*documents, *(doc for doc in history_documents if doc["url"] in novel)]
+    # An excluded parent may only have been encountered in the history search.
+    _forget_excluded_parents(merged, excluded_parents)
+    return merged, [*passages, *(part for part in history_passages if part.url in novel)]
 
 
 def _normalized(value):
@@ -1063,6 +1072,7 @@ def main(argv=None):
             ledger_problems = [{"issue": "daily_ledger_read_failed"}]
     web = OfficialWeb()
     ocr_budget = OcrBudget()
+    excluded_parents = set()  # Per-run privacy bookkeeping, never part of the dossier.
     try:
         settings = config(args.town)
         docs, passages, coverage = collect_evidence(
@@ -1076,6 +1086,7 @@ def main(argv=None):
             language=args.ocr_language,
             snapshots=snapshots,
             ocr_budget=ocr_budget,
+            excluded_parents=excluded_parents,
         )
         if month_wide:
             aliases = suggest_dossiers(docs, args.month)
@@ -1090,8 +1101,11 @@ def main(argv=None):
                     args.ocr_language,
                     docs,
                     ocr_budget,
+                    excluded_parents=excluded_parents,
                 )
-                docs, passages = merge_history_evidence(docs, passages, extras[0], extras[1])
+                docs, passages = merge_history_evidence(
+                    docs, passages, extras[0], extras[1], excluded_parents=excluded_parents
+                )
                 coverage.extend(extras[2])
                 args.dossier = aliases
     finally:

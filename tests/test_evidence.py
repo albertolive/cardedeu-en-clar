@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import json
 import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
 from subprocess import CompletedProcess
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from pipeline.evidence import (
@@ -15,6 +17,7 @@ from pipeline.evidence import (
     build_preview,
     collect_evidence,
     inventory,
+    main,
     merge_history_evidence,
     official_url,
     private_directory,
@@ -94,6 +97,124 @@ class EvidenceTests(unittest.TestCase):
             self.assertNotIn("PRIVATE-BODY-MARKER", rendered)
             self.assertNotIn("private-path-marker", rendered)
             self.assertNotIn("private-pdf-marker", rendered)
+
+    def test_cli_redacts_an_annex_parent_excluded_only_by_history_search(self):
+        day = "2026-12-19"
+        prior_day = "2024-06-02"
+        archived_private = OFFICIAL + "/actualitat/private-second-pass-marker"
+        archived_public = OFFICIAL + "/actualitat/approved-second-pass"
+        another_pdf = OFFICIAL + "/media/approved-annex.pdf"
+        docket = "servei municipal del barri"
+        marker = "Llista provisional de persones admeses: PRIVATE-SECOND-PASS-TEXT"
+        replies = {
+            SEED: page(
+                "Servei municipal del barri: obertura",
+                day,
+                "<p>El servei municipal del barri afegeix un torn i publica un avís.</p>",
+            ),
+            DISTRACTOR: page(
+                "Servei municipal del barri: calendari",
+                day,
+                "<p>El servei municipal del barri publica un calendari nou.</p>",
+            ),
+            PDF: b"%PDF-1.6 current annex",
+            another_pdf: b"%PDF-1.6 another current annex",
+            archived_private: page(marker, prior_day, f"<p>{marker} no s’ha de propagar.</p>"),
+            archived_public: page(
+                "Acord sobre el servei municipal del barri",
+                prior_day,
+                "<p>El servei municipal del barri comença un cicle d’activitats.</p>",
+            ),
+            search_url(docket): (
+                f'<a href="{archived_private}"><span class="title">Resultat anterior</span></a>'
+                f'<a href="{archived_public}"><span class="title">Acord anterior</span></a>'
+            ).encode(),
+        }
+        seen = []
+
+        def fetch(url):
+            seen.append(url)
+            return replies[url]
+
+        fetch.client = SimpleNamespace(close=lambda: None)
+        with tempfile.TemporaryDirectory() as temp:
+            top = Path(temp)
+            ledger = top / "diari.sqlite"
+            with sqlite3.connect(ledger) as db:
+                db.execute(
+                    "CREATE TABLE versions (town TEXT, url TEXT, published TEXT, seen TEXT, "
+                    "digest TEXT, title TEXT, parent TEXT, excerpt TEXT, revision INTEGER)"
+                )
+                db.executemany(
+                    "INSERT INTO versions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        ("cardedeu", url, pub, NOW, str(i), title, parent, "", 1)
+                        for i, (url, pub, title, parent) in enumerate(
+                            (
+                                (SEED, day, "Servei municipal del barri: obertura", None),
+                                (DISTRACTOR, day, "Servei municipal del barri: calendari", None),
+                                (
+                                    PDF,
+                                    day,
+                                    "Annex del servei municipal del barri",
+                                    archived_private,
+                                ),
+                                (
+                                    another_pdf,
+                                    day,
+                                    "Annex del servei municipal del barri",
+                                    archived_public,
+                                ),
+                                (archived_private, prior_day, marker, None),
+                                (archived_public, prior_day, "Acord anterior", None),
+                            ),
+                            1,
+                        )
+                    ],
+                )
+            output = top / "private" / "2026-12"
+            with (
+                patch("pipeline.evidence.VAR", top),
+                patch("pipeline.evidence.OfficialWeb", return_value=fetch),
+                patch(
+                    "pipeline.evidence.config",
+                    return_value={
+                        "name": "Cardedeu",
+                        "timezone": "Europe/Madrid",
+                        "feeds": [],
+                    },
+                ),
+                patch(
+                    "pipeline.evidence.read_pdf",
+                    return_value=[
+                        (
+                            1,
+                            "Annex públic del servei municipal del barri amb informació contrastada.",
+                            "native",
+                        )
+                    ],
+                ),
+            ):
+                main(
+                    ["cardedeu", "--month", MONTH, "--ledger", str(ledger), "--output", str(output)]
+                )
+            raw = (output / "evidence.json").read_text()
+            html = (output / "preview.html").read_text()
+            result = json.loads(raw)
+
+        self.assertIn(search_url(docket), seen)
+        self.assertLess(seen.index(PDF), seen.index(archived_private))
+        docs = {doc["url"]: doc for doc in result["documents"]}
+        self.assertIsNone(docs[PDF]["parent"])
+        self.assertEqual(docs[PDF]["relation_date"], "parent_date")
+        self.assertEqual(docs[PDF]["published"], day)
+        self.assertEqual(docs[another_pdf]["parent"], archived_public)
+        self.assertEqual(docs[another_pdf]["relation_date"], "parent_date")
+        self.assertIn(archived_public, docs)
+        self.assertNotIn(archived_private, docs)
+        for channel in (raw, html):
+            self.assertNotIn("private-second-pass-marker", channel)
+            self.assertNotIn("PRIVATE-SECOND-PASS-TEXT", channel)
 
     def test_unknown_dossier_with_history_excludes_same_area(self):
         new = page(
