@@ -656,6 +656,7 @@ def collect_evidence(
                     "captured_at": captured,
                     "sha256": digest,
                     "parent": parent,
+                    "is_attachment": parent is not None,
                     "relation_date": date_origin,
                     "daily_capture": (
                         {"seen": prior[url]["seen"], "digest": prior[url]["digest"]}
@@ -776,7 +777,10 @@ def suggest_dossiers(documents, month, *, limit=6):
     counts = Counter()
     meaningful = {}
     for doc in documents:
-        if doc.get("parent") or not (doc.get("published") or "").startswith(month):
+        # Private parent URLs can be removed without turning their annexes into notices.
+        if doc.get("is_attachment") or doc.get("parent"):
+            continue
+        if not (doc.get("published") or "").startswith(month):
             continue
         words = re.findall(r"[^\W\d_]+", _normalized(doc["title"]))
         candidates = {}

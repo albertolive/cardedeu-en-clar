@@ -105,10 +105,11 @@ class EvidenceTests(unittest.TestCase):
         archived_public = OFFICIAL + "/actualitat/approved-second-pass"
         another_pdf = OFFICIAL + "/media/approved-annex.pdf"
         docket = "servei municipal del barri"
+        false_docket = "circuit itinerant escolar"
         marker = "Llista provisional de persones admeses: PRIVATE-SECOND-PASS-TEXT"
         replies = {
             SEED: page(
-                "Servei municipal del barri: obertura",
+                "Circuit itinerant escolar: servei municipal del barri",
                 day,
                 "<p>El servei municipal del barri afegeix un torn i publica un avís.</p>",
             ),
@@ -151,12 +152,17 @@ class EvidenceTests(unittest.TestCase):
                         ("cardedeu", url, pub, NOW, str(i), title, parent, "", 1)
                         for i, (url, pub, title, parent) in enumerate(
                             (
-                                (SEED, day, "Servei municipal del barri: obertura", None),
+                                (
+                                    SEED,
+                                    day,
+                                    "Circuit itinerant escolar: servei municipal del barri",
+                                    None,
+                                ),
                                 (DISTRACTOR, day, "Servei municipal del barri: calendari", None),
                                 (
                                     PDF,
                                     day,
-                                    "Annex del servei municipal del barri",
+                                    "Circuit itinerant escolar: annex",
                                     archived_private,
                                 ),
                                 (
@@ -203,6 +209,8 @@ class EvidenceTests(unittest.TestCase):
             result = json.loads(raw)
 
         self.assertIn(search_url(docket), seen)
+        self.assertNotIn(search_url(false_docket), seen)
+        self.assertEqual(suggest_dossiers(result["documents"], MONTH), [docket])
         self.assertLess(seen.index(PDF), seen.index(archived_private))
         docs = {doc["url"]: doc for doc in result["documents"]}
         self.assertIsNone(docs[PDF]["parent"])

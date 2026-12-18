@@ -11,7 +11,13 @@ from dataclasses import asdict
 from pathlib import Path
 from unittest.mock import patch
 
-from pipeline.evidence import Passage, build_preview, collect_evidence, render_preview
+from pipeline.evidence import (
+    Passage,
+    build_preview,
+    collect_evidence,
+    render_preview,
+    suggest_dossiers,
+)
 from pipeline.evidence_writer import (
     allowed_source_rules,
     encode,
@@ -105,8 +111,26 @@ def generate(doc, payload):
 class TestWriter(unittest.TestCase):
     def test_aggregate_privacy_count_is_transmitted_without_source_details(self):
         doc = dossier()
-        doc["coverage"].append({"issue": "privacy_excluded_page", "count": 3})
-        status, draft = generate(doc, answer(doc))
+        sensitive = {
+            "url": "https://www.cardedeu.cat/very-private-coverage-marker",
+            "title": "PRIVATE-COVERAGE-TITLE",
+            "id": "PRIVATE-COVERAGE-ID",
+            "text": "PRIVATE-COVERAGE-TEXT",
+            "page": 417,
+        }
+        doc["coverage"].append({"issue": "privacy_excluded_page", "count": 3, **sensitive})
+        prompts = []
+
+        def capture(_provider, _model, _system, prompt, _schema):
+            prompts.append(prompt)
+            return answer(doc)
+
+        status, draft = write_draft(material(doc), env=provider_env(doc), caller=capture)
+        self.assertEqual(len(prompts), 1)
+        self.assertEqual(json.loads(prompts[0])["coverage_issues"], 4)
+        self.assertNotIn("privacy_excluded_page", prompts[0])
+        for marker in sensitive.values():
+            self.assertNotIn(str(marker), prompts[0])
         self.assertEqual(status["status"], "private_draft")
         self.assertEqual(draft["coverage_issues"]["privacy_excluded_page"], 3)
         html = render(draft)
@@ -130,7 +154,7 @@ class TestWriter(unittest.TestCase):
 
         docs_at_source = {
             hidden: html(hidden_title, hidden_excerpt),
-            published: html("Avís municipal", public_text),
+            published: html("Horaris centre municipal: avís", public_text),
             annex: b"%PDF-1.6 historical-annex",
             verified_annex: b"%PDF-1.6 verified-annex",
         }
@@ -145,8 +169,8 @@ class TestWriter(unittest.TestCase):
             }
             for url, parent, title, dig in (
                 (hidden, None, hidden_title, hidden_id),
-                (published, None, "Avís municipal", "public-parent-digest"),
-                (annex, hidden, "Annex públic de l’horari", "public-annex-digest"),
+                (published, None, "Horaris centre municipal: avís", "public-parent-digest"),
+                (annex, hidden, "Horaris centre municipal: annex", "public-annex-digest"),
                 (verified_annex, published, "Annex del mateix avís", "verified-annex-digest"),
             )
         ]
@@ -164,6 +188,7 @@ class TestWriter(unittest.TestCase):
         self.assertEqual(by_url[verified_annex]["parent"], published)
         self.assertEqual(by_url[annex]["relation_date"], "parent_date")
         self.assertEqual(by_url[verified_annex]["relation_date"], "parent_date")
+        self.assertEqual(suggest_dossiers(documents, month), [])
 
         preview = build_preview(
             "cardedeu", month, documents, passages, coverage, captured_at=capture
