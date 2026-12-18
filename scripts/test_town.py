@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -25,7 +26,7 @@ with TemporaryDirectory(prefix="vila-", dir="municipis") as fixture:
                     "timezone": "Europe/Madrid",
                     "manual": [],
                     "feeds": [],
-                    "newsletter": None,
+                    "newsletter": "https://example.org/newsletter",
                 }
             )
         )
@@ -59,6 +60,7 @@ with TemporaryDirectory(prefix="vila-", dir="municipis") as fixture:
             check=True,
             env={**os.environ, "SITE_URL": "https://example.invalid"},
         )
+        subprocess.run([sys.executable, "scripts/check_site.py"], check=True)
         data = Path("dist") / temp.name
         assert "Text 02" in (data / "index.html").read_text()
         assert "Text 01" in (data / "temes/prova/index.html").read_text()

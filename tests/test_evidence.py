@@ -1,0 +1,201 @@
+from __future__ import annotations
+
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+from subprocess import CompletedProcess
+
+from pipeline.evidence import (
+    CitedText,
+    Passage,
+    SuggestedClaims,
+    build_preview,
+    collect_evidence,
+    inventory,
+    official_url,
+    private_directory,
+    private_write,
+    published_html,
+    read_pdf,
+    render_preview,
+    search_url,
+    selected_passages,
+    suggest_dossiers,
+    verified_claims,
+)
+
+NOW = "2027-01-01T10:00:00+00:00"
+MONTH = "2026-12"
+OFFICIAL = "https://www.cardedeu.cat"
+SEED = OFFICIAL + "/actualitat/mostra/avisa/"
+HISTORY = OFFICIAL + "/actualitat/mostra/acord/"
+DISTRACTOR = OFFICIAL + "/actualitat/mostra/veina/"
+PDF = OFFICIAL + "/media/annex.pdf"
+
+
+def page(title, day, body):
+    return (
+        "<!doctype html><meta charset='utf-8'>"
+        f"<meta property='article:published_time' content='{day}'>"
+        f"<main><h1>{title}</h1>{body}</main>"
+    ).encode()
+
+
+class EvidenceTests(unittest.TestCase):
+    def test_unknown_dossier_with_history_excludes_same_area(self):
+        new = page(
+            "L’observatori del torrent obre",
+            "2026-12-30",
+            "<p>L’observatori del torrent entra en servei al barri el 18 de gener de 2027.</p>",
+        )
+        old = page(
+            "Acord sobre l’observatori del torrent",
+            "2024-07-26",
+            "<p>El Ple va aprovar crear l’observatori del torrent el 25 de juliol de 2024.</p>",
+        )
+        other = page(
+            "Un nou mirador al barri",
+            "2026-12-29",
+            "<p>Al mateix barri el Ple impulsa el mirador del vell camí amb una finalitat distinta.</p>",
+        )
+        index = (
+            f"<a href='{HISTORY}'><span class='title'>Acord anterior</span></a>"
+            f"<a href='{DISTRACTOR}'><span class='title'>Projecte veí</span></a>"
+        ).encode()
+        query = "observatori del torrent"
+        paths = {SEED: new, HISTORY: old, DISTRACTOR: other, search_url(query): index}
+        docs, passages, covered = collect_evidence(
+            {"name": "Cardedeu"},
+            MONTH,
+            paths.__getitem__,
+            seeds=[SEED],
+            dossiers=[query],
+            captured_at=NOW,
+        )
+        result, missing = selected_passages(passages, [query], MONTH)
+        self.assertEqual(len(docs), 3)
+        self.assertEqual({p.url for p in result}, {SEED, HISTORY})
+        self.assertEqual({p.published for p in result}, {"2026-12-30", "2024-07-26"})
+        self.assertEqual({p.captured_at for p in result}, {NOW})
+        self.assertFalse(covered)
+        self.assertFalse(missing)
+
+    def test_dynamic_alias_needs_no_code_edit(self):
+        docs = [
+            {"title": "Nou observatori del torrent", "published": "2026-12-09"},
+            {"title": "Acord observatori del torrent primer", "published": "2026-12-18"},
+            {"title": "L’altre mirador local", "published": "2026-12-19"},
+        ]
+        self.assertIn("observatori del torrent", suggest_dossiers(docs, MONTH))
+        self.assertFalse(suggest_dossiers(docs, "2026-09"))
+
+    def test_inventory_uses_publication_date_even_if_discovered_next_month(self):
+        class Reader:
+            def __init__(self):
+                self.db = sqlite3.connect(":memory:")
+                self.db.row_factory = sqlite3.Row
+                self.db.executescript(
+                    "CREATE TABLE versions (town, url, published, seen, digest, title, parent, "
+                    "excerpt, revision); "
+                    "INSERT INTO versions VALUES "
+                    "('cardedeu','late','2026-12-30','2027-01-01','h','late',null,'text',1),"
+                    "('cardedeu','old','2026-11-30','2026-12-01','h','old',null,'text',1),"
+                    "('cardedeu','unknown',NULL,'2026-12-31','h','unknown',null,'text',1);"
+                )
+
+            def execute(self, query, *params):
+                return [dict(row) for row in self.db.execute(query, params)]
+
+        db = Reader()
+        try:
+            rows, too_many = inventory(db, "cardedeu", MONTH)
+            self.assertEqual({x["url"] for x in rows}, {"late", "unknown"})
+            self.assertFalse(too_many)
+        finally:
+            db.db.close()
+
+    def test_date_never_promoted_from_update_or_retrieval_date(self):
+        self.assertIsNone(
+            published_html(
+                '<main><span class="date">Darrera actualització: 18.12.2026</span></main>'.encode()
+            )
+        )
+        self.assertEqual(published_html(page("Title", "2026-12-31", "<p>Text</p>")), "2026-12-31")
+
+    def test_pdf_ocr_passes_twenty_and_reports_technical_gaps(self):
+        native = ("text from the native layer " * 7).encode()
+        output = native + b"\f" * 22
+        calls = []
+
+        def runner(cmd, **_kwargs):
+            calls.append(cmd)
+            if cmd[0] == "pdftotext":
+                return CompletedProcess(cmd, 0, stdout=output)
+            if cmd[0] == "tesseract":
+                return CompletedProcess(cmd, 0, stdout=native)
+            return CompletedProcess(cmd, 0, stdout=b"")
+
+        pages = list(read_pdf(b"%PDF-1.6", runner=runner, max_pages=21))
+        self.assertEqual(pages[0][2], "native")
+        self.assertEqual(pages[20][2], "ocr")
+        self.assertEqual(pages[21][2], "page_limit")
+        self.assertTrue(any("21" in cmd for cmd in calls if cmd[0] == "pdftoppm"))
+        self.assertNotEqual(pages[0][1], "")
+        self.assertEqual(list(read_pdf(b"%PDF-1.6", runner=runner, ocr=False))[20][2], "needs_ocr")
+
+    def test_quote_checks_exact_pdf_page_and_unverified_number(self):
+        p = Passage(
+            PDF,
+            "Acord",
+            NOW,
+            "a" * 64,
+            "El text signat indica una aprovació inicial.",
+            24,
+            "2026-12-17",
+            "native",
+        )
+        other = Passage(
+            PDF,
+            "Acord",
+            NOW,
+            "a" * 64,
+            "Una altra pàgina conté el títol de l’ordenança.",
+            7,
+            "2026-12-17",
+            "native",
+        )
+        payload = SuggestedClaims(
+            claims=[
+                CitedText(text="L’acord és una aprovació inicial.", evidence_id=p.id, quote=p.text),
+                CitedText(text="El ple n’ha aprovat una.", evidence_id=other.id, quote=p.text),
+                CitedText(text="L’acord indica la data 23.", evidence_id=p.id, quote=p.text),
+            ]
+        )
+        accepted, gaps = verified_claims(payload, [p, other])
+        self.assertEqual(len(accepted), 1)
+        self.assertEqual(accepted[0]["citation"], PDF + "#page=24")
+        self.assertEqual(accepted[0]["review"], "provenance_only")
+        self.assertEqual([x["issue"] for x in gaps], ["unmatched_quote", "unsupported_numbers"])
+        data = build_preview(
+            "cardedeu", MONTH, [], [p, other], [], captured_at=NOW, suggested=payload
+        )
+        rendered = render_preview(data)
+        self.assertIn("Esborrany privat", rendered)
+        self.assertIn("#page=24", rendered)
+        self.assertNotIn("L’acord indica la data 23.", rendered)
+
+    def test_private_guard(self):
+        with self.assertRaises(ValueError):
+            official_url("https://www.cardedeu.cat.attacker.invalid/arxiu.pdf")
+        with self.assertRaises(ValueError):
+            private_directory(Path("public/dossier"))
+        with tempfile.TemporaryDirectory() as work:
+            target = Path(work) / "preview.html"
+            private_write(target, "only me")
+            self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(target.read_text(), "only me")
+
+
+if __name__ == "__main__":
+    unittest.main()

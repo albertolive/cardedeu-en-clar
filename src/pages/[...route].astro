@@ -1,17 +1,8 @@
 ---
-import {
-  SECTION_PATHS,
-  homeFor,
-  towns,
-  main,
-  idFor,
-  month,
-  nice,
-  type Town,
-} from '../lib/catalog';
+import { SECTION_PATHS, homeFor, towns, main, idFor, month, nice, type Town } from '../lib/catalog';
 import Paper from '../layouts/Paper.astro';
 import Icon from '../components/Icon.astro';
-import Home from '../components/Home.astro';
+import MonthlyIssue from '../components/MonthlyIssue.astro';
 import List from '../components/List.astro';
 import Dates from '../components/Dates.astro';
 import Story from '../components/Story.astro';
@@ -72,7 +63,7 @@ const descriptions: Record<string, string> = {
   actualitat: `Seguiment diari automàtic de l’Ajuntament de ${town.name}, l’e-Tauler i el BOPB: anuncis, ordenances, edictes i terminis oficials.`,
   terminis: `Calendari de terminis oberts a ${town.name}: tràmits, consultes públiques, exposicions oficials i dates clau actualitzades.`,
   temes: `Dossiers temàtics de ${brand}: segueix l’evolució de cada carpeta municipal al llarg dels mesos.`,
-  edicions: `Hemeroteca completa de ${brand}: consulta tots els números mensuals publicats i descarrega’n el PDF.`,
+  edicions: `Arxiu dels números mensuals anteriors de ${brand}, amb l’enllaç al número actual.`,
   fonts: `Com funciona ${brand}, criteris editorials, separació d’esborranys i llistat complet de fonts oficials de ${town.name}.`,
   butlleti: `Rep un resum mensual amb les decisions municipals i dates clau de ${town.name}, o segueix el canal RSS.`,
 };
@@ -85,7 +76,8 @@ const description =
       ? `Seguiment del tema «${topic}» a ${town.name}: ${topicArticles.length} articles publicats i documents oficials relacionats.`
       : descriptions[path] || descriptions['']);
 
-const canonicalPath = path ? base + path + '/' : home;
+// The front page follows the latest issue. Its dated URL remains the canonical citation.
+const canonicalPath = path ? base + path + '/' : base + 'edicions/' + town.editions[0].key + '/';
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const latestEdition = town.editions[0];
@@ -156,7 +148,9 @@ if (!path) {
   jsonLd={jsonLd}
 >
   {!path ? (
-    <Home town={town} />
+    <div class="inner">
+      <MonthlyIssue town={town} issue={latestEdition} frontPage />
+    </div>
   ) : (
     <div class="inner">
       <nav class="crumb" aria-label="Fil d’Ariadna">
@@ -172,7 +166,7 @@ if (!path) {
           ))}
         </ol>
       </nav>
-      {!item && <h1>{heading}</h1>}
+      {!item && !current && <h1>{heading}</h1>}
       {path === 'actualitat' && (
         <>
           <p class="intro">
@@ -191,8 +185,14 @@ if (!path) {
       )}
       {path === 'edicions' && (
         <>
-          <p class="intro">Tots els números de {brand}, del més recent al més antic.</p>
-          {town.editions.map((e) => (
+          <p class="intro">
+            El número actual és a la portada. Aquí pots recuperar els números anteriors.
+          </p>
+          <a class="btn" href={home}>
+            Llegeix el número actual: {latestEdition.title} <Icon name="arrow" />
+          </a>
+          {town.editions.length === 1 && <p>Encara no hi ha números anteriors.</p>}
+          {town.editions.slice(1).map((e) => (
             <div class="archive">
               <a class="listing" href={base + 'edicions/' + e.key + '/'}>
                 <div>
@@ -216,8 +216,8 @@ if (!path) {
       {path === 'terminis' && (
         <>
           <p class="intro">
-            Dates de tràmits, consultes públiques, exposicions oficials i convocatòries. Confirma
-            sempre els detalls a l’avís oficial.
+            Dates de tràmits, consultes públiques, exposicions oficials i convocatòries. Confirma sempre
+            els detalls a l’avís oficial.
           </p>
           <Dates town={town} />
         </>
@@ -256,32 +256,7 @@ if (!path) {
           )}
         </>
       )}
-      {current && (
-        <>
-          <small>
-            Núm. {current.number} · {nice(current.date)} {current.pilot ? '· Pilot' : ''}
-          </small>
-          <div class="actions">
-            {current.pdf && (
-              <a class="btn" download href={current.pdf}>
-                <Icon name="download" /> Descarrega el PDF
-              </a>
-            )}
-            <button type="button" class="more" id="print">
-              <Icon name="print" /> Imprimeix
-            </button>
-          </div>
-          <details>
-            <summary>Índex · {current.articles.length} articles</summary>
-            {current.articles.map((a) => (
-              <a href={'#' + a.slug}>{a.title}</a>
-            ))}
-          </details>
-          {current.articles.map((a) => (
-            <Story item={a} town={town} />
-          ))}
-        </>
-      )}
+      {current && <MonthlyIssue town={town} issue={current} />}
       {item && (
         <>
           <Story item={item} town={town} full />
@@ -293,23 +268,26 @@ if (!path) {
       {path === 'fonts' && (
         <>
           <p class="intro">
-            Una iniciativa veïnal independent. Cada article i cada avís oficial enllacen els
-            documents originals per poder comprovar què s’ha decidit.
+            Una iniciativa veïnal independent. Cada article i cada avís oficial enllacen els documents
+            originals per poder comprovar què s’ha decidit.
           </p>
           <p>
-            Separem les propostes dels acords i els acords de l’entrada en vigor. Quan una data no
-            està confirmada, ho indiquem i no la posem a l’agenda. Les il·lustracions són
-            interpretacions, sense valor cartogràfic.
+            Separem les propostes dels acords i els acords de l’entrada en vigor. Quan una data no està
+            confirmada, ho indiquem i no la posem a l’agenda. Les il·lustracions són interpretacions,
+            sense valor cartogràfic.
           </p>
           <p>
             L’apartat d’actualitat oficial es renova automàticament a partir dels canals públics de
             l’Ajuntament, l’e-Tauler i el BOPB: publica metadades oficials, enllaça directament les
             fotografies del mateix web municipal que superen el filtre heurístic de drets (descarta
             marques com ©, «copyright», «drets d’autor», bancs d’imatges o agències a l’URL, al text
-            alternatiu i al peu de foto) i filtra els avisos amb patrons de dades personals. Els
-            números mensuals es preparen a partir d’aquest registre i passen sempre revisió humana
-            abans de publicar-se.
+            alternatiu i al peu de foto) i filtra els avisos amb patrons de dades personals. Els números
+            mensuals es preparen a partir d’aquest registre i passen sempre revisió humana abans de
+            publicar-se.
           </p>
+          <a class="more" href={base + 'actualitat/'}>
+            Consulta el registre d’avisos oficials <Icon name="arrow" />
+          </a>
           <h2>Fonts seguides automàticament</h2>
           <div class="sources">
             {town.feeds.map((f) => (
@@ -349,7 +327,7 @@ if (!path) {
             <>
               <p>
                 L’enviament per correu electrònic encara no està actiu. Mentrestant, pots llegir el
-                número actual aquí mateix o descarregar-lo en PDF per imprimir-lo o compartir-lo.
+                número actual a la portada.
               </p>
               <div class="actions">
                 <a class="btn" href={base + 'edicions/' + latestEdition.key + '/'}>

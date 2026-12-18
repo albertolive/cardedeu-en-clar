@@ -1,0 +1,234 @@
+"""Private edition tests. All fixtures and scripted model replies are fictional."""
+
+import copy
+import hashlib
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from dataclasses import asdict
+from pathlib import Path
+from unittest.mock import patch
+
+from pipeline.evidence import Passage
+from pipeline.evidence_writer import encode, run, write_draft
+
+
+def src(path, published, title, words):
+    p = Passage(
+        f"https://www.cardedeu.cat/{path}",
+        title,
+        "2026-12-29",
+        "a" * 64,
+        words,
+        3,
+        published,
+        "native",
+    )
+    return {**asdict(p), "id": p.id, "citation": p.citation}
+
+
+def dossier():
+    return {
+        "month": "2026-12",
+        "town": "cardedeu",
+        "coverage": [{"issue": "unreadable", "page": 8}],
+        "evidence": [
+            src(
+                "a.pdf",
+                "2026-12-19",
+                "Exemple sintètic A",
+                "El servei de prova obre els dissabtes. El segueix l'expedient fictici C.",
+            ),
+            src(
+                "b.pdf",
+                "2020-06-15",
+                "Exemple sintètic B",
+                "L'expedient fictici C establia un horari només de dilluns a divendres.",
+            ),
+        ],
+    }
+
+
+def material(doc):
+    doc["documents"] = [
+        {k: p[k] for k in ("url", "title", "published", "sha256")} for p in doc["evidence"]
+    ]
+    return encode(doc).encode()
+
+
+def answer(doc):
+    new, old = doc["evidence"][:2]
+
+    def cite(p):
+        return {"id": p["id"], "quote": p["text"]}
+
+    return {
+        "stories": [
+            {
+                "change": {"text": "El servei de prova obre els dissabtes.", "cites": [cite(new)]},
+                "impact": {"text": "Ara es pot utilitzar també en dissabte.", "cites": [cite(new)]},
+                "background": {
+                    "text": "Abans l'horari era entre setmana.",
+                    "cites": [cite(new), cite(old)],
+                },
+                "action": None,
+            }
+        ],
+        "held": [],
+    }
+
+
+def generate(doc, payload):
+    return write_draft(
+        material(doc), env={"GEMINI_API_KEY": "fictional-test-only"}, caller=lambda *_: payload
+    )
+
+
+class TestWriter(unittest.TestCase):
+    def test_links_quotes_and_unverified_entailment(self):
+        doc = dossier()
+        raw = material(doc)
+        s, edition = generate(doc, answer(doc))
+        self.assertEqual(s["status"], "private_draft")
+        self.assertEqual(edition["dossier_sha256"], hashlib.sha256(raw).hexdigest())
+        self.assertEqual(edition["validation"], "literal_provenance_only")
+        self.assertIs(edition["review_required"], True)
+        self.assertEqual(len(edition["sources"]), 2)
+        self.assertEqual(edition["coverage_issues"], {"unreadable": 1})
+        src_info = edition["sources"][doc["evidence"][0]["id"]]
+        self.assertEqual(src_info["citation"], "https://www.cardedeu.cat/a.pdf#page=3")
+        # A literal quotation is not a semantic verifier. Deliberately show why review is needed.
+        made_up = answer(doc)
+        made_up["stories"][0]["impact"]["text"] = "La biblioteca obre tota la nit."
+        _, edition = generate(doc, made_up)
+        self.assertTrue(edition["review_required"])
+
+    def test_no_unknown_citations_or_unsupported_numbers(self):
+        doc = dossier()
+        for key, value in (("id", "1" * 20), ("quote", "Un fragment que no existeix.")):
+            with self.subTest(key=key):
+                a = answer(doc)
+                a["stories"][0]["impact"]["cites"][0][key] = value
+                self.assertEqual(generate(doc, a)[0]["status"], "validation_failed")
+        a = answer(doc)
+        a["stories"][0]["change"]["text"] += " A les 18 h."
+        self.assertEqual(generate(doc, a)[0]["status"], "validation_failed")
+        a = answer(doc)
+        a["stories"][0]["background"]["cites"].pop()
+        self.assertEqual(generate(doc, a)[0]["status"], "validation_failed")
+        a = answer(doc)
+        a["held"] = [{"ids": ["1" * 20], "reason": "fonts_discrepants"}]
+        self.assertEqual(generate(doc, a)[0]["status"], "validation_failed")
+
+    def test_missing_coverage_and_held_pieces(self):
+        doc = dossier()
+        extra = src("c", "2026-12-03", "C", "Tercer exemple fictici sense relació demostrada.")
+        unused = src("d", None, "D", "Quart exemple fictici, sense data de publicació.")
+        doc["evidence"].extend([extra, unused])
+        a = answer(doc)
+        a["held"] = [{"ids": [extra["id"]], "reason": "relacio_no_demostrada"}]
+        _, draft = generate(doc, a)
+        self.assertEqual(draft["not_selected_for_edition"], [unused["id"]])
+        self.assertEqual(draft["held"], a["held"])
+        s, no_draft = generate(doc, {"stories": [], "held": a["held"]})
+        self.assertEqual(s["status"], "no_supported_claims")
+        self.assertIsNone(no_draft)
+
+    def test_undated_old_future_and_inherited_dates_are_not_current(self):
+        doc = dossier()
+        for stamp in ("2025-11-04", None, "2027-01-03"):
+            doc["evidence"][0] = src("a", stamp, "Exemple", "Text sintètic per a la prova.")
+            self.assertEqual(generate(doc, answer(doc))[0]["status"], "no_supported_claims")
+        doc = dossier()
+        material(doc)
+        doc["documents"][0]["relation_date"] = "parent_date"
+        self.assertEqual(
+            write_draft(encode(doc).encode(), env={})[0]["status"], "no_supported_claims"
+        )
+
+    def test_distinct_unconfigured_transport_and_format_failure(self):
+        import httpx
+
+        doc = dossier()
+        raw = material(doc)
+        self.assertEqual(write_draft(raw, env={})[0]["status"], "model_unconfigured")
+
+        def broken(*_):
+            raise httpx.ReadTimeout("do not serialize sensitive exception contents")
+
+        s, draft = write_draft(raw, env={"GEMINI_API_KEY": "fiction"}, caller=broken)
+        self.assertEqual(s["status"], "model_failed")
+        self.assertNotIn("sensitive", str(s))
+        self.assertIsNone(draft)
+        self.assertEqual(generate(doc, {"other": 1})[0]["status"], "validation_failed")
+
+    def test_dossier_and_page_cannot_be_substituted(self):
+        doc = dossier()
+        for key, val in (("text", "Text substituït."), ("page", 4), ("citation", "file:///x")):
+            d = copy.deepcopy(doc)
+            d["evidence"][0][key] = val
+            self.assertEqual(write_draft(material(d), env={})[0]["status"], "evidence_invalid")
+
+    def test_untrusted_private_fields_stay_out_of_prompt(self):
+        doc = dossier()
+        private = src("sensitive", None, "Selecció", "Contacte fictici: persona@example.invalid")
+        doc["evidence"].append(private)
+
+        def inspect(provider, model, system, prompt, schema):
+            self.assertIn("instruccions", system)
+            self.assertNotIn("example.invalid", prompt)
+            self.assertNotIn("https:", prompt)
+            self.assertNotIn("Exemple sintètic", prompt)
+            self.assertNotIn(private["id"], prompt)
+            return answer(doc)
+
+        s, _ = write_draft(material(doc), env={"GEMINI_API_KEY": "fiction"}, caller=inspect)
+        self.assertEqual(s["excluded"], {"privacy": 1})
+
+    def test_private_cli_artifacts_and_exit_codes(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            file = folder / "evidence.json"
+            doc = dossier()
+            file.write_bytes(material(doc))
+            out = folder / "redaccio"
+            with (
+                patch("pipeline.llm._call_provider", return_value=answer(doc)),
+                patch.dict("os.environ", {"GEMINI_API_KEY": "fixture"}, clear=True),
+            ):
+                from pipeline.evidence_writer import main
+
+                self.assertEqual(main([str(file), "--out-dir", str(out)]), 0)
+            s = json.loads((out / "writer-status.json").read_bytes())
+            for key, path in (
+                ("edition_sha256", out / "edition.json"),
+                ("html_sha256", out / "edition.html"),
+            ):
+                self.assertEqual(s[key], hashlib.sha256(path.read_bytes()).hexdigest())
+                self.assertEqual(path.stat().st_mode & 0o077, 0)
+            self.assertIn("Per què importa", (out / "edition.html").read_text())
+            self.assertEqual(run.__module__, "pipeline.evidence_writer")
+            self.assertRaises(FileExistsError, run, file, out)
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "pipeline.evidence_writer",
+                    str(file),
+                    "--out-dir",
+                    str(folder / "nou"),
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+                env={"PYTHONDONTWRITEBYTECODE": "1"},
+            )
+            self.assertEqual(proc.stdout.strip(), "model_unconfigured")
+            self.assertEqual(proc.returncode, 1)
+            self.assertFalse((folder / "nou/edition.html").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,4 +1,4 @@
-import { SECTION_PATHS, homeFor, idFor, towns, xmlEscape } from '../lib/catalog';
+import { SECTION_PATHS, idFor, towns, xmlEscape } from '../lib/catalog';
 
 export function GET({ site }: { site?: URL }) {
   if (!site) {
@@ -14,7 +14,7 @@ export function GET({ site }: { site?: URL }) {
       .filter((d): d is string => Boolean(d))
       .sort()
       .at(-1)!;
-    entries.push({ loc: new URL(homeFor(t), site).toString(), lastmod: latest });
+    // The full issue is also the homepage. List its stable canonical edition URL only.
     for (const section of SECTION_PATHS) {
       entries.push({ loc: new URL(t.base + section + '/', site).toString(), lastmod: latest });
     }

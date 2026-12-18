@@ -8,9 +8,19 @@ interface Props {
 }
 
 const { town, compact = false } = Astro.props;
+// The issue foregrounds reviewed editorial dates, never an inferred action from a notice expiry.
+const dates = compact ? town.allDates.filter((d) => d.origin === 'editorial') : town.allDates;
+const today = new Intl.DateTimeFormat('sv-SE', { timeZone: town.timezone }).format();
+const limit = compact ? 2 : Infinity;
+let visible = 0;
 ---
 
-<div data-deadlines data-zone={town.timezone} data-compact={String(compact)}>
+<div
+  data-deadlines
+  data-zone={town.timezone}
+  data-compact={String(compact)}
+  data-limit={compact ? limit : undefined}
+>
   {!compact && (
     <div class="filters" role="group" aria-label="Filtra els terminis per estat">
       <button type="button" class="on" data-status="future" aria-pressed="true">
@@ -21,11 +31,13 @@ const { town, compact = false } = Astro.props;
       </button>
     </div>
   )}
-  {town.allDates.map((d) => {
-    const isInternal = Boolean(d.article);
+  {dates.map((d) => {
+    const isInternal = !compact && Boolean(d.article);
+    const show = d.end >= today && visible < limit;
+    if (show) visible++;
     const primaryHref = isInternal ? town.base + 'articles/' + d.article + '/' : d.url;
     return (
-      <div class="date-row" data-end={d.end} data-start={d.start || ''}>
+      <div class="date-row" hidden={!show} data-end={d.end} data-start={d.start || ''}>
         <time datetime={d.end}>
           <b>{d.end.slice(-2)}</b>
           {shortMonth(d.end)}
@@ -45,35 +57,29 @@ const { town, compact = false } = Astro.props;
               </small>
             </div>
           )}
-          <a
-            class="dtitle"
-            href={primaryHref}
-            rel={isInternal ? undefined : 'noopener noreferrer'}
-          >
+          <a class="dtitle" href={primaryHref} rel={isInternal ? undefined : 'noopener noreferrer'}>
             {d.title}
           </a>
+          <p>{d.detail}</p>
           {!compact && (
-            <>
-              <p>{d.detail}</p>
-              <div class="actions">
-                {isInternal && (
-                  <a class="more" href={primaryHref}>
-                    Llegeix l’explicació <Icon name="arrow" size={14} />
-                  </a>
-                )}
-                <a class="more" href={d.url} rel="noopener noreferrer">
-                  {isInternal ? 'Tràmit o avís oficial' : 'Consulta l’edicte oficial'}{' '}
-                  <Icon name="ext" size={14} />
+            <div class="actions">
+              {isInternal && (
+                <a class="more" href={primaryHref}>
+                  Llegeix l’explicació <Icon name="arrow" size={14} />
                 </a>
-              </div>
-            </>
+              )}
+              <a class="more" href={d.url} rel="noopener noreferrer">
+                {isInternal ? 'Tràmit o avís oficial' : 'Consulta l’edicte oficial'}{' '}
+                <Icon name="ext" size={14} />
+              </a>
+            </div>
           )}
         </div>
-        {compact && <Icon name={isInternal ? 'arrow' : 'ext'} size={15} />}
+        {compact && <Icon name="ext" size={15} />}
       </div>
     );
   })}
-  <p class="empty" aria-live="polite" hidden>
+  <p class="empty" aria-live="polite" hidden={visible > 0}>
     No hi ha dates en aquesta selecció. Consulta també les{' '}
     <a href={town.base + 'fonts/'}>fonts oficials</a>.
   </p>
@@ -81,6 +87,7 @@ const { town, compact = false } = Astro.props;
 <script>
   for (const wrap of document.querySelectorAll<HTMLElement>('[data-deadlines]')) {
     const compact = wrap.dataset.compact === 'true';
+    const limit = Number(wrap.dataset.limit ?? Infinity);
     const rows = Array.from(wrap.querySelectorAll<HTMLElement>('.date-row'));
     const buttons = wrap.querySelectorAll<HTMLButtonElement>('button[data-status]');
     const emptyEl = wrap.querySelector<HTMLElement>('.empty');
@@ -92,7 +99,7 @@ const { town, compact = false } = Astro.props;
       let count = 0;
       for (const row of rows) {
         const expired = (row.dataset.end ?? '') < today;
-        const show = expired === past && (!compact || count < 4);
+        const show = expired === past && count < limit;
         row.hidden = !show;
         if (show) count++;
       }

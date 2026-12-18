@@ -1,0 +1,907 @@
+"""Read-only official-source research and local editorial review, separate from publication."""
+
+from __future__ import annotations
+
+import argparse
+import calendar
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import tempfile
+import unicodedata
+from collections import Counter, deque
+from dataclasses import asdict, dataclass
+from datetime import UTC, date, datetime
+from html import escape
+from pathlib import Path
+from urllib.parse import parse_qs, urldefrag, urlencode, urljoin, urlsplit
+from zoneinfo import ZoneInfo
+
+import httpx
+from bs4 import BeautifulSoup
+from defusedxml.ElementTree import ParseError
+from pydantic import BaseModel, ConfigDict, Field
+
+from .collect import (
+    Web,
+    article_html,
+    clean,
+    feed,
+    parse_bopb_search,
+    parse_etauler_rss,
+)
+from .store import D1, VAR, config
+from .taxonomy import is_public
+
+HOSTS = frozenset(
+    {
+        "www.cardedeu.cat",
+        "cardedeu.cat",
+        "bop.diba.cat",
+        "tauler.seu-e.cat",
+        "dogc.gencat.cat",
+        "portaljuridic.gencat.cat",
+        "dtes.gencat.cat",
+        "www.boe.es",
+        "boe.es",
+        "www.transportes.gob.es",
+        "preinscripcio.gencat.cat",
+    }
+)
+MONTHS = [
+    "gener",
+    "febrer",
+    "març",
+    "abril",
+    "maig",
+    "juny",
+    "juliol",
+    "agost",
+    "setembre",
+    "octubre",
+    "novembre",
+    "desembre",
+]
+
+
+@dataclass(frozen=True)
+class Passage:
+    url: str
+    title: str
+    captured_at: str
+    sha256: str
+    text: str
+    page: int | None = None
+    published: str | None = None
+    method: str = "html"
+
+    @property
+    def id(self):
+        fingerprint = f"{self.url}\n{self.sha256}\n{self.page}\n{self.text}"
+        return hashlib.sha256(fingerprint.encode()).hexdigest()[:20]
+
+    @property
+    def citation(self):
+        return f"{self.url}#page={self.page}" if self.page else self.url
+
+
+class CitedText(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    text: str = Field(min_length=8, max_length=460)
+    evidence_id: str = Field(min_length=20, max_length=20)
+    quote: str = Field(min_length=16, max_length=900)
+
+
+class SuggestedClaims(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    claims: list[CitedText] = Field(max_length=12)
+
+
+def official_url(raw, base="https://www.cardedeu.cat/"):
+    url = urldefrag(urljoin(base, raw.strip())).url
+    p = urlsplit(url)
+    if p.scheme != "https" or p.netloc not in HOSTS or "\\" in url:
+        raise ValueError("URL fora de les fonts oficials admeses")
+    return url
+
+
+def search_url(query):
+    return "https://www.cardedeu.cat/search?" + urlencode({"search": query})
+
+
+def search_results(raw, url):
+    soup = BeautifulSoup(raw, "html.parser")
+    chosen = {}
+    for a in soup.select("a[href] > span.title"):
+        try:
+            target = official_url(a.parent["href"], url)
+        except ValueError:
+            continue
+        if urlsplit(target).path.startswith(("/actualitat/", "/temes/", "/ajuntament/")):
+            chosen.setdefault(target, clean(a.get_text(" ", strip=True)))
+    return list(chosen)
+
+
+def published_html(raw):
+    soup = BeautifulSoup(raw, "html.parser")
+    for tag in soup.select(
+        'meta[property="article:published_time"], meta[itemprop="datePublished"], '
+        'time[datetime], time[itemprop="datePublished"], article span.data, article span.date, '
+        "main span.data, main span.date, main p.date, main p.data, "
+        "main div.date, main div.data, main .detall-data, main .published, main .data-publicacio"
+    ):
+        value = tag.get("content") or tag.get("datetime") or tag.get_text(" ", strip=True)
+        if re.search(r"actualitz", value, re.IGNORECASE):
+            continue
+        match = re.match(r"\d{4}-\d{2}-\d{2}", value.strip())
+        if match:
+            try:
+                return date.fromisoformat(match[0]).isoformat()
+            except ValueError:
+                continue
+        match = re.search(
+            r"\b(\d{1,2})\s+d(?:e\s+|['’])("
+            + "|".join(MONTHS)
+            + r")\s+(?:de\s+|del\s+|d['’])(\d{4})\b",
+            value,
+            re.IGNORECASE,
+        )
+        if match:
+            try:
+                return date(
+                    int(match[3]), MONTHS.index(match[2].lower()) + 1, int(match[1])
+                ).isoformat()
+            except ValueError:
+                continue
+    # Cardedeu renders the publication as its own short date line without a time element.
+    heading = soup.select_one("main h1") or soup.find("h1")
+    if heading:
+        for sibling in list(heading.next_siblings)[:6]:
+            if isinstance(sibling, str):
+                continue
+            value = clean(sibling.get_text(" ", strip=True))
+            if len(value) < 70 and re.fullmatch(
+                r"(?:[\w]+, )?\d{1,2} d(?:e |['’])(?:" + "|".join(MONTHS) + r") (?:de |del )\d{4}",
+                value,
+                re.IGNORECASE,
+            ):
+                return published_html(
+                    ('<main><span class="date">' + value + "</span></main>").encode("utf-8")
+                )
+    return None
+
+
+def chunks(text, size=1200):
+    """Split whitespace-delimited prose without dropping content."""
+    block = []
+    count = 0
+    for word in text.split():
+        if block and count + len(word) + 1 > size:
+            yield " ".join(block)
+            block, count = [], 0
+        block.append(word)
+        count += len(word) + 1
+    if block:
+        yield " ".join(block)
+
+
+def read_pdf(raw, *, ocr=True, max_pages=500, language="cat", runner=subprocess.run):
+    """Return one record per PDF page, including empty/unreadable and budget overflows."""
+    with tempfile.TemporaryDirectory() as work:
+        path = Path(work) / "doc.pdf"
+        path.write_bytes(raw)
+
+        def run(*cmd):
+            res = runner(cmd, check=True, timeout=60, capture_output=True)
+            return res.stdout.decode("utf-8", errors="replace")
+
+        out = run("pdftotext", "-layout", "-enc", "UTF-8", str(path), "-")
+        pages = out.removesuffix("\f").split("\f")
+        for n, body in enumerate(pages, 1):
+            text = clean(body)
+            if n > max_pages:
+                yield n, "", "page_limit"
+                continue
+            if len(text) >= 80:
+                yield n, text, "native"
+                continue
+            if not ocr:
+                yield n, "", "needs_ocr"
+                continue
+            prefix = str(Path(work) / "scan")
+            try:
+                run(
+                    "pdftoppm",
+                    "-scale-to",
+                    "2100",
+                    "-f",
+                    str(n),
+                    "-l",
+                    str(n),
+                    "-singlefile",
+                    "-png",
+                    str(path),
+                    prefix,
+                )
+                scan = clean(run("tesseract", prefix + ".png", "stdout", "-l", language))
+            except (OSError, subprocess.SubprocessError):
+                yield n, "", "ocr_failed"
+                continue
+            yield n, scan if len(scan) >= 80 else "", "ocr" if len(scan) >= 80 else "unreadable"
+
+
+def inventory(db, town, month, *, limit=160):
+    """Select by publication date when known; otherwise use first observed revision."""
+    rows = db.execute(
+        """SELECT v.url, v.published, v.seen, v.digest, v.title, v.parent, v.excerpt
+           FROM versions v
+           WHERE v.town = ?
+             AND (substr(v.published,1,7) = ?
+                  OR (coalesce(v.published, '') = '' AND substr(v.seen,1,7) = ?))
+             AND NOT EXISTS (
+                 SELECT 1 FROM versions n
+                 WHERE n.town=v.town AND n.url=v.url AND n.revision>v.revision
+                   AND (n.published=v.published
+                     OR (n.published IS NULL AND substr(n.seen,1,7)=substr(v.seen,1,7)))
+             )
+           ORDER BY coalesce(v.published, substr(v.seen,1,10)) DESC, v.url
+           LIMIT ?""",
+        town,
+        month,
+        month,
+        limit + 1,
+    )
+    return rows[:limit], len(rows) > limit
+
+
+def load_inventory(town, month, path):
+    class ReadOnly:
+        def __init__(self, path):
+            self.db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+            self.db.row_factory = sqlite3.Row
+
+        def execute(self, query, *params):
+            return [dict(row) for row in self.db.execute(query, params)]
+
+        def close(self):
+            self.db.close()
+
+    if path:
+        reader = ReadOnly(path)
+    elif os.getenv("D1_READ_TOKEN"):
+        reader = D1(read_only=True)
+    else:
+        return [], [{"issue": "daily_ledger_unavailable"}]
+    try:
+        rows, overflow = inventory(reader, town, month)
+        return rows, [{"issue": "ledger_limit"}] if overflow else []
+    finally:
+        reader.close()
+
+
+def configured_inputs(cfg, month, fetch, coverage):
+    """Seed from feeds/searches, retaining published date separately from seen date."""
+    tz = ZoneInfo(cfg["timezone"])
+    first = date.fromisoformat(month + "-01")
+    last = first.replace(day=calendar.monthrange(first.year, first.month)[1])
+    output = {}
+    for source in cfg["feeds"]:
+        url = official_url(source["url"])
+        try:
+            kind = source["kind"]
+            if kind == "page":
+                output[url] = None
+                continue
+            cursor = url
+            if kind == "bopb":
+                cursor += "?" + urlencode(
+                    {
+                        "bopb_cerca[dataInici]": first.strftime("%d-%m-%Y"),
+                        "bopb_cerca[dataFinal]": last.strftime("%d-%m-%Y"),
+                        "bopb_cerca[paraulaClau]": source.get("query") or cfg["name"],
+                    }
+                )
+            seen = set()
+            while cursor and cursor not in seen and len(seen) < 6:
+                seen.add(cursor)
+                raw = fetch(cursor)
+                if kind == "rss":
+                    items, cursor = feed(raw, cursor, tz)
+                elif kind == "etauler":
+                    items = [
+                        (row["url"], row["published"]) for row in parse_etauler_rss(raw, cursor, tz)
+                    ]
+                    cursor = None
+                else:
+                    rows, cursor = parse_bopb_search(
+                        raw, cursor, source.get("query") or cfg["name"]
+                    )
+                    items = [(row["url"], row["published"]) for row in rows]
+                for item, published in items:
+                    if not published or published.startswith(month):
+                        output[official_url(item)] = published
+                if items and all(pub and pub < first.isoformat() for _, pub in items):
+                    cursor = None
+            if cursor:
+                coverage.append({"url": url, "issue": "feed_limit_or_loop"})
+            if kind != "bopb":
+                coverage.append({"url": url, "issue": "feed_history_not_guaranteed"})
+        except (
+            ValueError,
+            OSError,
+            RuntimeError,
+            TypeError,
+            KeyError,
+            ParseError,
+            httpx.HTTPError,
+        ) as err:
+            coverage.append({"url": url, "issue": type(err).__name__})
+    for source in cfg.get("manual", []):
+        coverage.append({"url": official_url(source["url"]), "issue": "not_auto_discovered"})
+    return output
+
+
+def attachment_links(raw, url):
+    soup = BeautifulSoup(raw, "html.parser")
+    main = soup.find("main") or soup.find("article") or soup
+    for anchor in main.select("a[href]"):
+        target = urljoin(url, anchor["href"].strip())
+        label = clean(anchor.get_text(" ", strip=True))
+        if not (
+            urlsplit(target).path.lower().endswith(".pdf")
+            or "application/pdf" in (anchor.get("type") or "").lower()
+            or "pdf" in label.lower().split()
+            or (
+                urlsplit(target).hostname == "bop.diba.cat"
+                and urlsplit(target).path.startswith(("/anunci/descarrega-pdf/", "/cve/"))
+            )
+        ):
+            continue
+        try:
+            yield official_url(target), label
+        except ValueError:
+            continue
+
+
+def html_passages(raw, url):
+    title, flat, _ = article_html(raw, url)
+    soup = BeautifulSoup(raw, "html.parser")
+    root = soup.find("main") or soup.find("article")
+    root = root.select_one(".ddbbtext") or root
+    for junk in root.select("script,style,nav,form,header,footer,.breadcrumb,[aria-hidden=true]"):
+        junk.decompose()
+    prose = []
+    for p in root.select("p, li, td"):
+        if p.find(["p", "li", "td"]):
+            continue
+        value = clean(p.get_text(" ", strip=True))
+        if len(value) >= 28:
+            prose.extend(chunks(value))
+    return title, prose or list(chunks(flat))
+
+
+def collect_evidence(
+    cfg,
+    month,
+    fetch,
+    *,
+    seeds=(),
+    dossiers=(),
+    captured_at=None,
+    ocr=True,
+    max_documents=90,
+    max_pages=500,
+    max_search=15,
+    language="cat",
+    snapshots=(),
+):
+    captured = captured_at or datetime.now(UTC).isoformat()
+    coverage, documents, passages = [], [], []
+    inputs = {official_url(seed): None for seed in seeds}
+    prior = {}
+    if not inputs:
+        for v in snapshots:
+            try:
+                prior[official_url(v["url"])] = v
+            except ValueError:
+                coverage.append({"issue": "ledger_url_not_allowlisted"})
+        inputs = {url: v["published"] for url, v in prior.items()}
+        for url, pub in configured_inputs(cfg, month, fetch, coverage).items():
+            if url not in inputs or not inputs[url]:
+                inputs[url] = pub
+    queued = deque(
+        (url, pub, prior.get(url, {}).get("parent"), prior.get(url, {}).get("title"), 0)
+        for url, pub in inputs.items()
+    )
+    for topic in dossiers:
+        url = search_url(topic)
+        try:
+            hits = search_results(fetch(url), url)
+            if not hits:
+                coverage.append({"url": url, "issue": "search_no_hits"})
+            elif len(hits) > max_search:
+                coverage.append({"url": url, "issue": "search_limit"})
+            queued.extend((hit, inputs.get(hit), None, None, 0) for hit in hits[:max_search])
+        except (
+            ValueError,
+            OSError,
+            RuntimeError,
+            TypeError,
+            KeyError,
+            subprocess.SubprocessError,
+            httpx.HTTPError,
+        ) as err:
+            coverage.append({"url": url, "issue": type(err).__name__})
+    visited = set()
+    while queued and len(visited) < max_documents:
+        url, pub, parent, label, depth = queued.popleft()
+        if url in visited:
+            continue
+        visited.add(url)
+        try:
+            raw = fetch(url)
+            digest = hashlib.sha256(raw).hexdigest()
+            if b"%PDF-" in raw[:1024]:
+                pages = []
+                title = label or urlsplit(url).path.rsplit("/", 1)[-1]
+                for n, text, how in read_pdf(raw, ocr=ocr, max_pages=max_pages, language=language):
+                    pages.append({"page": n, "method": how})
+                    if not text:
+                        coverage.append({"url": url, "page": n, "issue": how})
+                    for part in chunks(text):
+                        if is_public(title) and is_public(part):
+                            passages.append(
+                                Passage(
+                                    url,
+                                    label or urlsplit(url).path.rsplit("/", 1)[-1],
+                                    captured,
+                                    digest,
+                                    part,
+                                    n,
+                                    pub,
+                                    how,
+                                )
+                            )
+            else:
+                if urlsplit(url).path.lower().endswith(".pdf"):
+                    raise ValueError("La resposta no era un PDF")
+                pages = []
+                title, prose = html_passages(raw, url)
+                pub = pub or published_html(raw)
+                for part in prose:
+                    if is_public(title) and is_public(part):
+                        passages.append(Passage(url, title, captured, digest, part, published=pub))
+                if not pub:
+                    coverage.append({"url": url, "issue": "publication_date_unknown"})
+                if depth < 1:
+                    candidates = list(attachment_links(raw, url))
+                    # An edict can use a separate API descriptor for attachments.
+                    if urlsplit(url).hostname == "tauler.seu-e.cat":
+                        query = parse_qs(urlsplit(url).query)
+                        if query.get("idEdicte") and query.get("idEns"):
+                            coverage.append({"url": url, "issue": "verify_etauler_api_attachments"})
+                    queued.extend(
+                        (link, pub, url, sublabel, depth + 1) for link, sublabel in candidates
+                    )
+            documents.append(
+                {
+                    "url": url,
+                    "title": title,
+                    "published": pub,
+                    "captured_at": captured,
+                    "sha256": digest,
+                    "parent": parent,
+                    "relation_date": "parent_date" if parent and pub else None,
+                    "daily_capture": (
+                        {"seen": prior[url]["seen"], "digest": prior[url]["digest"]}
+                        if url in prior
+                        else None
+                    ),
+                    "edition": "unknown"
+                    if not pub
+                    else (
+                        "current"
+                        if pub.startswith(month)
+                        else "background"
+                        if pub[:7] < month
+                        else "later"
+                    ),
+                    "pages": pages,
+                }
+            )
+        except (
+            ValueError,
+            OSError,
+            RuntimeError,
+            TypeError,
+            KeyError,
+            subprocess.SubprocessError,
+            httpx.HTTPError,
+        ) as err:
+            coverage.append({"url": url, "issue": type(err).__name__})
+            if old := prior.get(url):
+                coverage.append({"url": url, "issue": "ledger_excerpt_not_full_source"})
+                for part in chunks(old["excerpt"] or ""):
+                    if is_public(part):
+                        passages.append(
+                            Passage(
+                                url,
+                                old["title"],
+                                old["seen"],
+                                old["digest"],
+                                part,
+                                published=old["published"],
+                                method="ledger_excerpt",
+                            )
+                        )
+    if queued:
+        coverage.append({"issue": "document_limit", "remaining": len(queued)})
+    return documents, passages, coverage
+
+
+def collect_history(cfg, month, fetch, aliases, captured, ocr, language, known):
+    seeds, limited, known_urls = [], [], {doc["url"] for doc in known}
+    for alias in aliases:
+        url = search_url(alias)
+        try:
+            hits = search_results(fetch(url), url)
+            if len(hits) > 8:
+                limited.append({"url": url, "issue": "history_search_limited"})
+            seeds.extend([hit for hit in hits[:8] if hit not in known_urls])
+        except (ValueError, OSError, RuntimeError, httpx.HTTPError):
+            limited.append({"url": url, "issue": "history_search_failed"})
+    if not seeds:
+        return [], [], limited
+    docs, passages, coverage = collect_evidence(
+        cfg,
+        month,
+        fetch,
+        seeds=seeds,
+        captured_at=captured,
+        ocr=ocr,
+        language=language,
+        max_documents=30,
+    )
+    return docs, passages, [*limited, *coverage]
+
+
+def _normalized(value):
+    return " ".join(
+        "".join(
+            ch
+            for ch in unicodedata.normalize("NFD", value.casefold())
+            if unicodedata.category(ch) != "Mn"
+        ).split()
+    )
+
+
+def suggest_dossiers(documents, month, *, limit=6):
+    """Generate tentative aliases from recurring title phrases, never topic constants."""
+    glue = frozenset(
+        {
+            "a",
+            "al",
+            "amb",
+            "de",
+            "del",
+            "dels",
+            "el",
+            "els",
+            "en",
+            "i",
+            "la",
+            "les",
+            "per",
+            "que",
+            "un",
+            "una",
+            "l",
+            "s",
+            "d",
+        }
+    )
+    counts = Counter()
+    meaningful = {}
+    for doc in documents:
+        if doc.get("parent") or not (doc.get("published") or "").startswith(month):
+            continue
+        words = re.findall(r"[^\W\d_]+", _normalized(doc["title"]))
+        candidates = {}
+        for n in (3, 4):
+            for i in range(len(words) - n + 1):
+                phrase = tuple(words[i : i + n])
+                core = sum(len(w) >= 3 and w not in glue for w in phrase)
+                if core >= 2 and phrase[0] not in glue and phrase[-1] not in glue:
+                    term = " ".join(phrase)
+                    candidates[term] = core
+        counts.update(candidates.keys())
+        meaningful.update(candidates)
+    ranked = sorted(counts, key=lambda a: (-counts[a], -meaningful[a], -len(a), a))
+    selected = []
+    for alias in ranked:
+        if counts[alias] < 2:
+            continue
+        if not any(alias in old or old in alias for old in selected):
+            selected.append(alias)
+        if len(selected) >= limit:
+            break
+    return selected
+
+
+def retrieve(passages, dossiers, month, *, per_dossier=16):
+    """Find exact dossier mentions; related geography or category alone is not evidence."""
+    usable = [p for p in passages if not p.published or p.published[:7] <= month]
+    if not dossiers:
+        usable = [p for p in usable if p.published and p.published.startswith(month)]
+        # First passage per document, not a bulk dump and not a completeness claim.
+        return list(dict.fromkeys(p.url for p in usable))[:per_dossier], []
+    with sqlite3.connect(":memory:") as db:
+        db.execute("CREATE VIRTUAL TABLE index_text USING fts5(title, body, tokenize='unicode61')")
+        db.executemany(
+            "INSERT INTO index_text(title,body) VALUES (?,?)", [(p.title, p.text) for p in usable]
+        )
+        results, missing = [], []
+        for alias in dossiers:
+            phrase = '"' + alias.replace('"', '""') + '"'
+            rows = db.execute(
+                "SELECT rowid, bm25(index_text, 1.0, 2.0) "
+                "FROM index_text WHERE index_text MATCH ? ORDER BY 2, rowid",
+                (phrase,),
+            ).fetchall()
+            by_url = {}
+            seen_per_doc = {}
+            for row, _ in rows:
+                p = usable[row - 1]
+                bucket = by_url.setdefault(p.url, [])
+                seen_per_doc.setdefault(p.url, []).append(row - 1)
+                if len(bucket) < 3 and len(p.text) >= 55:
+                    bucket.append(p.id)
+            # Include the document's lead and neighboring context for current-month matches.
+            # A matching title alone does not establish support: the redactor still cites the text.
+            for url, hits in seen_per_doc.items():
+                lead = next(
+                    (
+                        p
+                        for p in usable
+                        if p.url == url
+                        and p.published
+                        and p.published.startswith(month)
+                        and len(p.text) >= 55
+                    ),
+                    None,
+                )
+                if lead and lead.id not in by_url[url]:
+                    by_url[url].insert(0, lead.id)
+                if not by_url[url]:
+                    by_url[url].append(usable[hits[0]].id)
+            if not by_url:
+                missing.append(alias)
+            # Round-robin across documents so one long PDF cannot crowd out its antecedent.
+            ordered = [v[i] for i in range(3) for v in by_url.values() if len(v) > i]
+            results.extend(ordered[:per_dossier])
+    return list(dict.fromkeys(results)), missing
+
+
+def selected_passages(passages, dossiers, month):
+    keys, missing = retrieve(passages, dossiers, month)
+    if dossiers:
+        by_id = {p.id: p for p in passages}
+        return [by_id[key] for key in keys], missing
+    by_url = {}
+    for p in passages:
+        if p.url in keys:
+            by_url.setdefault(p.url, p)
+    return list(by_url.values()), missing
+
+
+def verified_claims(suggested, passages):
+    """Verify provenance and literal citation, never claim automatic factual entailment."""
+    indexed = {p.id: p for p in passages}
+    accepted, problems = [], []
+    for c in suggested.claims:
+        p = indexed.get(c.evidence_id)
+        if p is None or _normalized(c.quote) not in _normalized(p.text):
+            problems.append({"issue": "unmatched_quote", "evidence_id": c.evidence_id})
+            continue
+        if not is_public(c.text) or not is_public(c.quote):
+            problems.append({"issue": "privacy_filter", "evidence_id": c.evidence_id})
+            continue
+        # Deterministic guard for unsupported numeric additions, not semantic verification.
+        if set(re.findall(r"\d+", c.text)) - set(re.findall(r"\d+", c.quote)):
+            problems.append({"issue": "unsupported_numbers", "evidence_id": c.evidence_id})
+            continue
+        accepted.append(
+            {
+                **c.model_dump(),
+                "citation": p.citation,
+                "review": "provenance_only",
+            }
+        )
+    return accepted, problems
+
+
+def build_preview(town, month, documents, selected, coverage, *, captured_at, suggested=None):
+    claims, problems = verified_claims(suggested or SuggestedClaims(claims=[]), selected)
+    coverage = [*coverage, *problems]
+    return {
+        "town": town,
+        "month": month,
+        "captured_at": captured_at,
+        "documents": documents,
+        "coverage": coverage,
+        "claims": claims,
+        "status": "incomplete" if coverage else "review_required",
+        "evidence": [dict(asdict(p), id=p.id, citation=p.citation) for p in selected],
+    }
+
+
+def render_preview(data):
+    def link(url, label):
+        return f'<a href="{escape(url, quote=True)}">{escape(label)}</a>'
+
+    title = f"Cardedeu en Clar · {data['month']} · Esborrany privat"
+    text = [
+        "<!doctype html><html lang='ca'><meta charset='utf-8'>",
+        "<meta name='viewport' content='width=device-width, initial-scale=1'>",
+        "<meta name='robots' content='noindex,nofollow'>",
+        f"<title>{escape(title)}</title>",
+        (
+            "<style>body{font:1.04rem/1.6 system-ui;max-width:65ch;margin:2rem auto;"
+            "padding:0 1rem}blockquote{margin:1rem 0;padding-left:1rem;"
+            "border-left:4px solid #999}a{word-break:break-word}li{margin:.5rem 0}</style>"
+        ),
+        f"<main><h1>{escape(title)}</h1>",
+        (
+            "<p>No publicat. Les cites coincideixen amb els fragments indicats; "
+            "les conclusions s’han de revisar abans de publicar.</p>"
+        ),
+        "<h2>Proposta de text</h2>",
+    ]
+    if not data["claims"]:
+        text.append("<p>Encara no s’ha redactat cap afirmació amb cites.</p>")
+    for c in data["claims"]:
+        text.append(f"<p>{escape(c['text'])} {link(c['citation'], 'Font')}</p>")
+        text.append(
+            f"<details><summary>Cita de suport</summary>"
+            f"<blockquote>{escape(c['quote'])}</blockquote></details>"
+        )
+    text.append("<h2>Dossier de fonts</h2>")
+    for p in data["evidence"]:
+        date_label = p["published"] or "data de publicació no establerta"
+        date_label += f", pàg. {p['page']}" if p["page"] else ""
+        text.append(
+            f"<details><summary>{escape(p['title'])} · {escape(date_label)}</summary>"
+            f"<blockquote>{escape(p['text'])}</blockquote>"
+            f"<p>{link(p['citation'], 'Font oficial')} · "
+            f"{escape(p['id'])}</p></details>"
+        )
+    text.append("<h2>Cobertura i pendents</h2><ul>")
+    for item in data["coverage"]:
+        suffix = f" · pàg. {item['page']}" if item.get("page") else ""
+        url = item.get("url")
+        detail = f" · {link(url, 'font')}" if url else ""
+        text.append(f"<li>{escape(item['issue'] + suffix)}{detail}</li>")
+    text.append("</ul></main></html>")
+    return "\n".join(text) + "\n"
+
+
+def private_directory(path):
+    base = VAR.resolve() / "private"
+    target = path.resolve()
+    allowed = [base]
+    if os.getenv("RUNNER_TEMP"):
+        runner = Path(os.environ["RUNNER_TEMP"]).resolve()
+        if not runner.is_relative_to(VAR.parent):
+            allowed.append(runner / "enclar-private")
+    if not any(target.is_relative_to(parent) and target != parent for parent in allowed):
+        raise ValueError("La previsualització requereix var/private o RUNNER_TEMP/enclar-private")
+    target.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return target
+
+
+def private_write(path, content):
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=path.parent, delete=False
+    ) as f:
+        temp = Path(f.name)
+        try:
+            f.write(content)
+            f.close()
+            os.replace(temp, path)
+        finally:
+            temp.unlink(missing_ok=True)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("town")
+    parser.add_argument("--month", required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--seed", action="append", default=[])
+    parser.add_argument("--dossier", action="append", default=[])
+    parser.add_argument("--claims", type=Path)
+    parser.add_argument("--ledger", type=Path)
+    parser.add_argument("--no-ocr", action="store_true")
+    parser.add_argument("--ocr-language", default="cat")
+    args = parser.parse_args(argv)
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", args.month):
+        parser.error("Mes invàlid: AAAA-MM")
+    target = private_directory(args.output)
+    captured = datetime.now(UTC).isoformat()
+    snapshots, ledger_problems = [], []
+    if not args.seed:
+        try:
+            snapshots, ledger_problems = load_inventory(args.town, args.month, args.ledger)
+        except (ValueError, OSError, RuntimeError, KeyError, sqlite3.Error, httpx.HTTPError):
+            ledger_problems = [{"issue": "daily_ledger_read_failed"}]
+    web = Web()
+    try:
+        settings = config(args.town)
+        docs, passages, coverage = collect_evidence(
+            settings,
+            args.month,
+            web,
+            seeds=args.seed,
+            dossiers=args.dossier,
+            captured_at=captured,
+            ocr=not args.no_ocr,
+            language=args.ocr_language,
+            snapshots=snapshots,
+        )
+        if not args.seed and not args.dossier:
+            aliases = suggest_dossiers(docs, args.month)
+            if aliases:
+                extras = collect_history(
+                    settings,
+                    args.month,
+                    web,
+                    aliases,
+                    captured,
+                    not args.no_ocr,
+                    args.ocr_language,
+                    docs,
+                )
+                docs.extend(extras[0])
+                passages.extend(extras[1])
+                coverage.extend(extras[2])
+                args.dossier = aliases
+            else:
+                coverage.append({"issue": "no_repeated_dossier_candidate"})
+    finally:
+        web.client.close()
+    coverage.extend(ledger_problems)
+    selected, missing = selected_passages(passages, args.dossier, args.month)
+    for alias in missing:
+        coverage.append({"issue": "dossier_without_exact_match", "dossier": alias})
+    if not selected:
+        coverage.append({"issue": "no_indexed_evidence"})
+    suggested = None
+    if args.claims:
+        suggested = SuggestedClaims.model_validate_json(args.claims.read_text())
+    elif selected:
+        coverage.append({"issue": "draft_not_requested"})
+    preview = build_preview(
+        args.town,
+        args.month,
+        docs,
+        selected,
+        coverage,
+        captured_at=captured,
+        suggested=suggested,
+    )
+    preview["dossiers"] = args.dossier
+    private_write(target / "evidence.json", json.dumps(preview, ensure_ascii=False, indent=2))
+    private_write(target / "preview.html", render_preview(preview))
+    print(
+        f"{len(docs)} documents, {len(selected)} fragments, {len(preview['claims'])} afirmacions, "
+        f"{len(preview['coverage'])} pendents. Estat: {preview['status']}."
+    )
+
+
+if __name__ == "__main__":
+    main()
