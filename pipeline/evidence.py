@@ -602,6 +602,16 @@ def collect_history(cfg, month, fetch, aliases, captured, ocr, language, known):
     return docs, passages, [*limited, *coverage]
 
 
+def merge_history_evidence(documents, passages, history_documents, history_passages):
+    """Keep provenance from the primary collection when search re-finds a document."""
+    known = {doc["url"] for doc in documents}
+    novel = {doc["url"] for doc in history_documents} - known
+    return (
+        [*documents, *(doc for doc in history_documents if doc["url"] in novel)],
+        [*passages, *(part for part in history_passages if part.url in novel)],
+    )
+
+
 def _normalized(value):
     return " ".join(
         "".join(
@@ -778,7 +788,11 @@ def verified_claims(suggested, passages):
 
 def build_preview(town, month, documents, selected, coverage, *, captured_at, suggested=None):
     claims, problems = verified_claims(suggested or SuggestedClaims(claims=[]), selected)
-    coverage = [*coverage, *problems]
+    scope_codes = {"feed_history_not_guaranteed", "not_auto_discovered"}
+    coverage = [
+        {**item, "kind": "scope_limit" if item["issue"] in scope_codes else "incident"}
+        for item in [*coverage, *problems]
+    ]
     return {
         "town": town,
         "month": month,
@@ -786,7 +800,9 @@ def build_preview(town, month, documents, selected, coverage, *, captured_at, su
         "documents": documents,
         "coverage": coverage,
         "claims": claims,
-        "status": "incomplete" if coverage else "review_required",
+        "status": "incomplete"
+        if any(item["kind"] == "incident" for item in coverage)
+        else "review_required",
         "evidence": [dict(asdict(p), id=p.id, citation=p.citation) for p in selected],
     }
 
@@ -836,7 +852,8 @@ def render_preview(data):
         suffix = f" · pàg. {item['page']}" if item.get("page") else ""
         url = item.get("url")
         detail = f" · {link(url, 'font')}" if url else ""
-        text.append(f"<li>{escape(item['issue'] + suffix)}{detail}</li>")
+        category = "Límit d’abast: " if item.get("kind") == "scope_limit" else "Incidència: "
+        text.append(f"<li>{escape(category + item['issue'] + suffix)}{detail}</li>")
     text.append("</ul></main></html>")
     return "\n".join(text) + "\n"
 
@@ -918,9 +935,7 @@ def main(argv=None):
                     args.ocr_language,
                     docs,
                 )
-                known = {doc["url"] for doc in docs}
-                docs.extend(doc for doc in extras[0] if doc["url"] not in known)
-                passages.extend(p for p in extras[1] if p.url not in known)
+                docs, passages = merge_history_evidence(docs, passages, extras[0], extras[1])
                 coverage.extend(extras[2])
                 args.dossier = aliases
     finally:

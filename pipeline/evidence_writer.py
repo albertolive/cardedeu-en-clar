@@ -236,7 +236,12 @@ def write_draft(raw, *, env=None, caller=None):
     try:
         data = json.loads(raw)
         index, excluded = source_index(data, rules=rules, require_effective_url=caller is None)
-        issues = Counter(str(item["issue"]) for item in data["coverage"])
+        issues = Counter(
+            str(item["issue"]) for item in data["coverage"] if item.get("kind") != "scope_limit"
+        )
+        scope = Counter(
+            str(item["issue"]) for item in data["coverage"] if item.get("kind") == "scope_limit"
+        )
     except (ValueError, KeyError, TypeError, AttributeError):
         return state("evidence_invalid"), None
     count = len(index)
@@ -262,7 +267,12 @@ def write_draft(raw, *, env=None, caller=None):
         for key, (p, period, kind) in index.items()
     ]
     prompt = encode(
-        {"month": data["month"], "passages": inputs, "coverage_issues": sum(issues.values())}
+        {
+            "month": data["month"],
+            "passages": inputs,
+            "coverage_issues": sum(issues.values()),
+            "scope_limits": sum(scope.values()),
+        }
     )
     # Never silently truncate a dossier that is too large for this route.
     if len(prompt) > 100_000:
@@ -306,6 +316,7 @@ def write_draft(raw, *, env=None, caller=None):
         "provider": result.provider,
         **model.model_dump(),
         "coverage_issues": dict(issues),
+        "scope_limits": dict(scope),
         "excluded": dict(excluded),
         "not_selected_for_edition": sorted(set(index) - used),
         "sources": {
@@ -375,6 +386,7 @@ def render(draft):
         )
     parts.append(
         f"<p>Incidències de cobertura: {sum(draft['coverage_issues'].values())}. "
+        f"Límits d’abast coneguts: {sum(draft.get('scope_limits', {}).values())}. "
         f"Fragments no utilitzats: {len(draft['not_selected_for_edition'])}. "
         "No és un registre exhaustiu; obre les fonts citades per revisar-lo.</p></main></html>"
     )

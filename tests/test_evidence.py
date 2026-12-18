@@ -13,6 +13,7 @@ from pipeline.evidence import (
     build_preview,
     collect_evidence,
     inventory,
+    merge_history_evidence,
     official_url,
     private_directory,
     private_write,
@@ -235,6 +236,49 @@ class EvidenceTests(unittest.TestCase):
         self.assertTrue(any("21" in cmd for cmd in calls if cmd[0] == "pdftoppm"))
         self.assertNotEqual(pages[0][1], "")
         self.assertEqual(list(read_pdf(b"%PDF-1.6", runner=runner, ocr=False))[20][2], "needs_ocr")
+
+    def test_scope_limits_are_visible_without_reporting_a_regression(self):
+        scope = [{"url": SEED, "issue": "not_auto_discovered"}]
+        report = build_preview("cardedeu", MONTH, [], [], scope, captured_at=NOW)
+        self.assertEqual(report["status"], "review_required")
+        self.assertIn("Límit d’abast", render_preview(report))
+        report = build_preview(
+            "cardedeu",
+            MONTH,
+            [],
+            [],
+            [*scope, {"url": SEED, "issue": "ocr_failed"}],
+            captured_at=NOW,
+        )
+        self.assertEqual(report["status"], "incomplete")
+        self.assertIn("Incidència", render_preview(report))
+
+    def test_shared_pdf_keeps_primary_capture_and_does_not_duplicate_citations(self):
+        primary = {"url": PDF, "published": "2026-12-17", "sha256": "a" * 64}
+        historical = {**primary, "published": "2026-10-17", "sha256": "b" * 64}
+        new = Passage(
+            PDF,
+            "PDF",
+            NOW,
+            primary["sha256"],
+            "Source, current page",
+            4,
+            primary["published"],
+            "native",
+        )
+        old = Passage(
+            PDF,
+            "PDF",
+            NOW,
+            historical["sha256"],
+            "Source, older page",
+            4,
+            historical["published"],
+            "native",
+        )
+        docs, quotes = merge_history_evidence([primary], [new], [historical], [old])
+        self.assertEqual(docs, [primary])
+        self.assertEqual(quotes, [new])
 
     def test_quote_checks_exact_pdf_page_and_unverified_number(self):
         p = Passage(
