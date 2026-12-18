@@ -11,7 +11,7 @@ from dataclasses import asdict
 from pathlib import Path
 from unittest.mock import patch
 
-from pipeline.evidence import Passage
+from pipeline.evidence import Passage, build_preview, collect_evidence, render_preview
 from pipeline.evidence_writer import (
     allowed_source_rules,
     encode,
@@ -111,6 +111,107 @@ class TestWriter(unittest.TestCase):
         self.assertEqual(draft["coverage_issues"]["privacy_excluded_page"], 3)
         html = render(draft)
         self.assertIn("Pàgines excloses per privadesa: 3", html)
+
+    def test_public_annex_does_not_expose_its_excluded_ledger_parent(self):
+        base = "https://www.cardedeu.cat"
+        hidden = base + "/private-parent-marker"
+        published = base + "/public-notice"
+        annex = base + "/historical-annex.pdf"
+        verified_annex = base + "/verified-annex.pdf"
+        hidden_title = "Llista provisional de persones admeses: PRIVATE-TITLE-MARKER"
+        hidden_excerpt = "PRIVATE-EXCERPT-MARKER"
+        hidden_id = "private-parent-digest-marker"
+        month, day, capture = "2026-12", "2026-12-19", "2026-12-21T11:00:00+00:00"
+        public_text = "El servei municipal obre els dissabtes a partir d’aquesta setmana."
+        pdf_text = "El text del conveni anterior llistava només els dies de dilluns a divendres."
+
+        def html(title, words):
+            return f"<main><h1>{title}</h1><p>{words}</p></main>".encode()
+
+        docs_at_source = {
+            hidden: html(hidden_title, hidden_excerpt),
+            published: html("Avís municipal", public_text),
+            annex: b"%PDF-1.6 historical-annex",
+            verified_annex: b"%PDF-1.6 verified-annex",
+        }
+        ledger = [
+            {
+                "url": url,
+                "parent": parent,
+                "title": title,
+                "published": day,
+                "seen": capture,
+                "digest": dig,
+            }
+            for url, parent, title, dig in (
+                (hidden, None, hidden_title, hidden_id),
+                (published, None, "Avís municipal", "public-parent-digest"),
+                (annex, hidden, "Annex públic de l’horari", "public-annex-digest"),
+                (verified_annex, published, "Annex del mateix avís", "verified-annex-digest"),
+            )
+        ]
+        with patch("pipeline.evidence.read_pdf", return_value=[(1, pdf_text, "native")]):
+            documents, passages, coverage = collect_evidence(
+                {"name": "Cardedeu", "timezone": "Europe/Madrid", "feeds": []},
+                month,
+                docs_at_source.__getitem__,
+                captured_at=capture,
+                snapshots=ledger,
+            )
+        by_url = {doc["url"]: doc for doc in documents}
+        self.assertNotIn(hidden, by_url)
+        self.assertIsNone(by_url[annex]["parent"])
+        self.assertEqual(by_url[verified_annex]["parent"], published)
+        self.assertEqual(by_url[annex]["relation_date"], "parent_date")
+        self.assertEqual(by_url[verified_annex]["relation_date"], "parent_date")
+
+        preview = build_preview(
+            "cardedeu", month, documents, passages, coverage, captured_at=capture
+        )
+        payload = encode(preview)
+        forbidden = (hidden, "private-parent-marker", hidden_id, hidden_title, hidden_excerpt)
+        for channel in (payload, render_preview(preview)):
+            for marker in forbidden:
+                self.assertNotIn(marker, channel)
+        source = next(p for p in preview["evidence"] if p["url"] == published)
+        history = next(p for p in preview["evidence"] if p["url"] == annex)
+
+        def cite(p):
+            return {"id": p["id"], "quote": p["text"]}
+
+        proposal = {
+            "stories": [
+                {
+                    "change": {"text": "El servei obre els dissabtes.", "cites": [cite(source)]},
+                    "impact": {
+                        "text": "El veïnat hi pot anar en dissabte.",
+                        "cites": [cite(source)],
+                    },
+                    "background": {
+                        "text": "Abans el conveni només cobria els dies feiners.",
+                        "cites": [cite(source), cite(history)],
+                    },
+                    "action": None,
+                }
+            ],
+            "held": [],
+        }
+
+        def scripted(_provider, _model, _system, prompt, _schema):
+            for marker in forbidden:
+                self.assertNotIn(marker, prompt)
+            self.assertIn("parent_date", prompt)
+            return proposal
+
+        state, draft = write_draft(payload.encode(), env=provider_env(preview), caller=scripted)
+        self.assertEqual(state["status"], "private_draft")
+        self.assertIn(annex + "#page=1", render(draft))
+        for marker in forbidden:
+            self.assertNotIn(marker, render(draft))
+
+        proposal["stories"][0]["change"]["cites"] = [cite(history)]
+        state, _ = write_draft(payload.encode(), env=provider_env(preview), caller=scripted)
+        self.assertEqual(state["status"], "validation_failed")
 
     def test_links_quotes_and_unverified_entailment(self):
         doc = dossier()

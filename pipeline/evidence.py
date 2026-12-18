@@ -551,6 +551,7 @@ def collect_evidence(
             coverage.append({"url": url, "issue": type(err).__name__})
     visited = set()
     privacy = Counter()
+    excluded_parents = set()
     while queued and len(visited) < max_documents:
         url, pub, parent, label, depth = queued.popleft()
         if url in visited:
@@ -569,6 +570,7 @@ def collect_evidence(
                 title = label or urlsplit(url).path.rsplit("/", 1)[-1]
                 if not is_public(title):
                     privacy["privacy_excluded_document"] += 1
+                    excluded_parents.update((url, effective))
                     continue
                 if not pub:
                     document_coverage.append({"url": url, "issue": "publication_date_unknown"})
@@ -589,6 +591,7 @@ def collect_evidence(
                     for part in chunks(text):
                         passages.append(Passage(url, title, captured, digest, part, n, pub, how))
                 if filtered and len(passages) == start:
+                    excluded_parents.update((url, effective))
                     continue
             else:
                 if urlsplit(url).path.lower().endswith(".pdf"):
@@ -597,6 +600,7 @@ def collect_evidence(
                 title, prose = html_passages(raw, effective)
                 if not is_public(title):
                     privacy["privacy_excluded_document"] += 1
+                    excluded_parents.update((url, effective))
                     continue
                 live_pub = published_html(raw, cfg.get("timezone", "Europe/Madrid"))
                 if pub and live_pub and pub != live_pub:
@@ -618,6 +622,7 @@ def collect_evidence(
                         continue
                     passages.append(Passage(url, title, captured, digest, part, published=pub))
                 if filtered and len(passages) == start:
+                    excluded_parents.update((url, effective))
                     continue
                 if not pub:
                     document_coverage.append({"url": url, "issue": "publication_date_unknown"})
@@ -677,6 +682,11 @@ def collect_evidence(
                 coverage.append({"url": url, "issue": "ledger_excerpt_not_full_source"})
     if queued:
         coverage.append({"issue": "document_limit", "remaining": len(queued)})
+    # A public annex may still use the parent's date for context. Do not retain
+    # a link to a privacy-excluded parent or promote that date to a primary one.
+    for doc in documents:
+        if doc["parent"] in excluded_parents:
+            doc["parent"] = None
     # Never attach the rejected text, page number, URL or a per-document identifier.
     coverage.extend({"issue": reason, "count": count} for reason, count in sorted(privacy.items()))
     return documents, passages, coverage
