@@ -9,6 +9,18 @@ const optionalText = z.preprocess(
   text.nullable(),
 );
 const source = z.object({ label: text, url });
+// Reader-facing annotations are reviewed separately from the immutable, published issue.
+const datedLink = z.strictObject({ label: text, url, date: z.iso.date() });
+const plenary = z
+  .strictObject({
+    expedient: text,
+    debate: datedLink.optional(),
+    decision: datedLink.optional(),
+    publication: datedLink.optional(),
+  })
+  .refine((p) => Boolean(p.debate || p.decision), {
+    message: 'Cal acreditar el debat o l’acord',
+  });
 const correction = z.object({
   url,
   title: text.max(220).optional(),
@@ -176,6 +188,11 @@ function load(id: string) {
     : { updated: null, items: [] as z.infer<typeof novetat>[] };
   for (const n of radar.items) checkImageHost(n.image, n.id);
 
+  const plenaryPath = dir + 'fonts-del-ple.json';
+  const plenaries = fs.existsSync(plenaryPath)
+    ? z.record(z.string(), plenary).parse(read(plenaryPath))
+    : {};
+
   const editions = fs
     .readdirSync(dir + 'edicions')
     .filter((f) => f.endsWith('.json'))
@@ -194,6 +211,7 @@ function load(id: string) {
             image: a.image ?? null,
             imageAlt: a.imageAlt ?? null,
             imageCredit: a.imageCredit ?? null,
+            plenary: plenaries[key + '/' + a.slug],
             issue: key,
             date: issue.date,
             key: key + '/' + a.slug,
@@ -206,6 +224,8 @@ function load(id: string) {
   const articles = editions.flatMap((e) => e.articles);
   const keys = new Set(articles.map((a) => a.key));
   if (keys.size !== articles.length) throw Error('Article duplicat');
+  for (const key of Object.keys(plenaries))
+    if (!keys.has(key)) throw Error('Fonts del ple sense article: ' + key);
   const topics = [...new Set(articles.map((a) => a.topic))];
   if (new Set(topics.map((t) => slug.parse(idFor(t)))).size !== topics.length)
     throw Error('Conflicte de temes');

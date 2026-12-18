@@ -12,6 +12,16 @@ interface Props {
 
 const { town, item, full, illustrated = false } = Astro.props;
 const Heading = full ? 'h1' : 'h2';
+const plenaryLinks = [
+  { title: 'Què s’hi va dir', link: item.plenary?.debate },
+  { title: 'Què es va acordar', link: item.plenary?.decision },
+  { title: 'Quan es va publicar', link: item.plenary?.publication },
+];
+// Promote an existing source instead of repeating it. Keep other pages of the same PDF.
+const featured = new Set(
+  plenaryLinks.flatMap(({ link }) => (link ? [link.url, link.url.split('#')[0]] : [])),
+);
+const otherSources = item.sources.filter((s) => !featured.has(s.url));
 ---
 
 <article class="story" id={item.slug}>
@@ -30,15 +40,31 @@ const Heading = full ? 'h1' : 'h2';
     <small>Per tenir en compte</small>
     {item.follow}
   </blockquote>
-  <div class="sources">
-    <strong>Fonts i documents</strong>
-    {item.sources.map((s) => (
-      <a href={s.url} rel="noopener noreferrer">
-        {s.label}
-        <Icon size={14} name="ext" />
-      </a>
-    ))}
-  </div>
+  {item.plenary && (
+    <div class="sources" data-plenary>
+      <strong>Al ple · Expedient {item.plenary.expedient}</strong>
+      {plenaryLinks.map(
+        ({ title, link }) =>
+          link && (
+            <a href={link.url} rel="noopener noreferrer">
+              <b>{title}</b>: {link.label} · <time datetime={link.date}>{nice(link.date)}</time>
+              <Icon size={14} name="ext" />
+            </a>
+          ),
+      )}
+    </div>
+  )}
+  {otherSources.length > 0 && (
+    <div class="sources">
+      <strong>{item.plenary ? 'Altres fonts i documents' : 'Fonts i documents'}</strong>
+      {otherSources.map((s) => (
+        <a href={s.url} rel="noopener noreferrer">
+          {s.label}
+          <Icon size={14} name="ext" />
+        </a>
+      ))}
+    </div>
+  )}
   <a class="more" href={town.base + 'temes/' + idFor(item.topic) + '/'}>
     Dossier · {item.topic} <Icon name="arrow" />
   </a>
