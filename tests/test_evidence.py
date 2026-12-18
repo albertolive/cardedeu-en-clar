@@ -16,6 +16,7 @@ from pipeline.evidence import (
     SuggestedClaims,
     build_preview,
     collect_evidence,
+    collect_history,
     inventory,
     main,
     merge_history_evidence,
@@ -97,6 +98,129 @@ class EvidenceTests(unittest.TestCase):
             self.assertNotIn("PRIVATE-BODY-MARKER", rendered)
             self.assertNotIn("private-path-marker", rendered)
             self.assertNotIn("private-pdf-marker", rendered)
+
+    def test_history_cannot_restore_excluded_urls_or_recount_known_annexes(self):
+        day = "2026-12-19"
+        private = "Llista provisional de persones admeses: PRIVATE-SOURCE-MARKER"
+        hidden_pdf = OFFICIAL + "/media/private-requested-mark.pdf"
+        redirect = OFFICIAL + "/media/private-effective-mark.pdf"
+        alias = OFFICIAL + "/media/private-alternate-mark.pdf"
+        hidden_parent = OFFICIAL + "/actualitat/private-with-annexes"
+        unvisited_annex = OFFICIAL + "/media/private-unvisited-annex.pdf"
+        docket = "servei municipal del barri"
+        replies = {
+            SEED: page(
+                "Avís inicial",
+                day,
+                f"<p>La informació pública del nou servei municipal ja està disponible.</p>"
+                f'<a href="{PDF}">Annex públic</a>',
+            ),
+            PDF: b"%PDF-1.6 part public",
+            hidden_pdf: b"%PDF-1.6 withheld by label",
+            alias: b"%PDF-1.6 withheld by label",
+            hidden_parent: page(private, day, f'<a href="{unvisited_annex}">Annex</a>'),
+            HISTORY: page(
+                "Acord anterior",
+                "2024-06-02",
+                f'<a href="{PDF}">Annex públic</a><a href="{hidden_pdf}">Annex vist</a>'
+                f'<a href="{alias}">Annex a través de la redirecció</a>',
+            ),
+            search_url(
+                docket
+            ): f'<a href="{HISTORY}"><span class="title">Acord</span></a>'.encode(),
+        }
+        seen = []
+
+        def fetch(url):
+            seen.append(url)
+            return replies[url]
+
+        fetch.effective_urls = {hidden_pdf: redirect, alias: redirect}
+        snapshots = [
+            {"url": url, "published": day, "title": title, "seen": NOW, "digest": "1"}
+            for url, title in (
+                (SEED, "Avís inicial"),
+                (hidden_pdf, private),
+                (hidden_parent, private),
+            )
+        ]
+        config = {"name": "Cardedeu", "timezone": "Europe/Madrid", "feeds": []}
+        blocked = set()
+        budget = OcrBudget()
+        paragraphs = [
+            (1, "Informació pública contrastada del centre durant el desembre.", "native"),
+            (2, private, "native"),
+        ]
+        with patch("pipeline.evidence.read_pdf", return_value=paragraphs) as read:
+            docs, parts, coverage = collect_evidence(
+                config,
+                MONTH,
+                fetch,
+                snapshots=snapshots,
+                excluded_urls=blocked,
+                ocr_budget=budget,
+                captured_at=NOW,
+            )
+            later_docs, later_parts, later_coverage = collect_history(
+                config,
+                MONTH,
+                fetch,
+                [docket],
+                NOW,
+                False,
+                "cat",
+                docs,
+                budget,
+                excluded_urls=blocked,
+            )
+        docs, parts = merge_history_evidence(
+            docs,
+            parts,
+            later_docs,
+            later_parts,
+            excluded_urls=blocked,
+        )
+        self.assertEqual({d["url"] for d in docs}, {SEED, PDF, HISTORY})
+        self.assertEqual({p.url for p in parts}, {SEED, PDF, HISTORY})
+        self.assertEqual(seen.count(PDF), 1)
+        self.assertEqual(seen.count(hidden_pdf), 1)
+        self.assertNotIn(unvisited_annex, seen)
+        read.assert_called_once()
+        overview = coverage + later_coverage
+        self.assertEqual(
+            [x for x in overview if x["issue"] == "privacy_excluded_page"],
+            [{"issue": "privacy_excluded_page", "count": 1}],
+        )
+        self.assertIn(
+            {"issue": "privacy_parent_attachments_not_reviewed", "kind": "scope_limit", "count": 1},
+            overview,
+        )
+        preview = build_preview("cardedeu", MONTH, docs, parts, overview, captured_at=NOW)
+        for marker in (private, hidden_pdf, redirect, alias, hidden_parent, unvisited_annex):
+            self.assertNotIn(marker, json.dumps(preview))
+            self.assertNotIn(marker, render_preview(preview))
+
+    def test_later_exclusion_removes_previous_redirect_alias_but_not_its_annex(self):
+        day = "2026-12-19"
+        url = OFFICIAL + "/actualitat/previous-private-alias"
+        final = OFFICIAL + "/actualitat/blocked-final-source"
+        alternate = OFFICIAL + "/actualitat/blocked-new-alias"
+        parent = {"url": url, "title": "Avís inicial", "effective_url": final}
+        annex = {"url": PDF, "parent": url, "is_attachment": True, "relation_date": "parent_date"}
+        first = [
+            Passage(url, "Avís inicial", NOW, "test-1", "Text de l’avís descartat.", published=day),
+            Passage(
+                PDF, "Annex públic", NOW, "test-2", "Text de l’annex comprovat.", 1, day, "native"
+            ),
+        ]
+        omitted = {final, alternate}
+        docs, parts = merge_history_evidence([parent, annex], first, [], [], excluded_urls=omitted)
+        self.assertEqual(docs, [annex])
+        self.assertEqual(parts, [first[1]])
+        self.assertIsNone(annex["parent"])
+        self.assertTrue(annex["is_attachment"])
+        self.assertEqual(annex["relation_date"], "parent_date")
+        self.assertIn(url, omitted)
 
     def test_cli_redacts_an_annex_parent_excluded_only_by_history_search(self):
         day = "2026-12-19"

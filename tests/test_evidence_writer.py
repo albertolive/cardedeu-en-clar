@@ -98,6 +98,7 @@ def answer(doc):
 def provider_env(doc, **overrides):
     return {
         "AI_PROVIDER": "gemini",
+        "REVIEW_POLICY_APPROVED": "yes",
         "GEMINI_API_KEY": "fictional-test-only",
         "REVIEW_SOURCE_URLS": json.dumps([p["url"] for p in doc["evidence"]]),
         **overrides,
@@ -109,6 +110,24 @@ def generate(doc, payload):
 
 
 class TestWriter(unittest.TestCase):
+    def test_direct_writer_requires_review_policy_before_contacting_provider(self):
+        doc = dossier()
+        raw = material(doc)
+        for approval in (None, "", "no", "YES"):
+            env = provider_env(doc)
+            if approval is None:
+                del env["REVIEW_POLICY_APPROVED"]
+            else:
+                env["REVIEW_POLICY_APPROVED"] = approval
+            with (
+                self.subTest(approval=approval),
+                patch("pipeline.evidence_writer.complete_json") as network,
+            ):
+                status, draft = write_draft(raw, env=env)
+                self.assertEqual(status["status"], "review_policy_unapproved")
+                self.assertIsNone(draft)
+                network.assert_not_called()
+
     def test_aggregate_privacy_count_is_transmitted_without_source_details(self):
         doc = dossier()
         sensitive = {
@@ -305,7 +324,10 @@ class TestWriter(unittest.TestCase):
 
         doc = dossier()
         raw = material(doc)
-        self.assertEqual(write_draft(raw, env={})[0]["status"], "source_policy_unconfigured")
+        self.assertEqual(
+            write_draft(raw, env={"REVIEW_POLICY_APPROVED": "yes"})[0]["status"],
+            "source_policy_unconfigured",
+        )
         self.assertEqual(
             write_draft(raw, env=provider_env(doc, AI_PROVIDER=""))[0]["status"],
             "model_unconfigured",

@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import io
 import json
 import os
 import socketserver
@@ -356,6 +357,37 @@ class DeliveryTests(unittest.TestCase):
                     delivery.stage_reviewed("cardedeu", "2026-12", source, digest)
                 self.assertEqual(target.read_bytes(), pilot)
                 self.assertEqual(list(target.parent.iterdir()), [target])
+
+    def test_staged_file_stays_successful_if_only_private_temp_cleanup_fails(self):
+        issue = json.loads((ROOT / "municipis/cardedeu/edicions/2026-12.json").read_bytes())
+        issue["pilot"], issue["number"] = False, "01"
+        raw = json.dumps(issue).encode()
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "edicions").mkdir()
+            source = d / "approved.json"
+            source.write_bytes(raw)
+            target = d / "edicions/2026-12.json"
+
+            def reject_cleanup(path, **kw):
+                self.assertTrue(path.name.startswith(".approved-"))
+                self.assertEqual(path.suffix, ".tmp")
+                self.assertFalse(path.stat().st_mode & 0o077)
+                raise OSError("test cleanup failure")
+
+            with (
+                patch.object(delivery, "town_dir", return_value=d),
+                patch.object(Path, "unlink", autospec=True, side_effect=reject_cleanup),
+                patch("sys.stderr", new_callable=io.StringIO) as error,
+            ):
+                delivery.stage_reviewed(
+                    "cardedeu", "2026-12", source, hashlib.sha256(raw).hexdigest()
+                )
+            self.assertEqual(target.read_bytes(), raw)
+            self.assertFalse(target.stat().st_mode & 0o077)
+            self.assertIn("temporal", error.getvalue())
+            self.assertNotIn(str(d), error.getvalue())
+            self.assertNotIn("test cleanup failure", error.getvalue())
 
     def test_approval_is_byte_exact_and_never_replaces_a_published_number(self):
         with tempfile.TemporaryDirectory() as tmp:

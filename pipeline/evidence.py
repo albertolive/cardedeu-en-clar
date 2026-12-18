@@ -495,11 +495,23 @@ def html_passages(raw, url):
     return title, prose or list(chunks(flat))
 
 
-def _forget_excluded_parents(documents, excluded_parents):
-    # The date may still be useful as inherited context, not primary evidence.
-    for doc in documents:
-        if doc.get("parent") in excluded_parents:
+def _without_excluded_sources(documents, passages, excluded_urls):
+    if not excluded_urls:
+        return documents, passages
+    # Propagate exclusions through already observed redirect aliases before discarding them.
+    size = 0
+    while size != len(excluded_urls):
+        size = len(excluded_urls)
+        for doc in documents:
+            url, final = doc["url"], doc.get("effective_url") or doc["url"]
+            if url in excluded_urls or final in excluded_urls:
+                excluded_urls.update((url, final))
+    kept = [doc for doc in documents if doc["url"] not in excluded_urls]
+    for doc in kept:
+        if doc.get("parent") in excluded_urls:
+            # Keep the attachment's role and contextual date, never the private parent URL.
             doc["parent"] = None
+    return kept, [p for p in passages if p.url not in excluded_urls]
 
 
 def collect_evidence(
@@ -517,7 +529,8 @@ def collect_evidence(
     language="cat",
     snapshots=(),
     ocr_budget=None,
-    excluded_parents=None,
+    excluded_urls=None,
+    skip_urls=frozenset(),
 ):
     ocr_budget = ocr_budget if ocr_budget is not None else OcrBudget()
     captured = captured_at or datetime.now(UTC).isoformat()
@@ -559,15 +572,19 @@ def collect_evidence(
             coverage.append({"url": url, "issue": type(err).__name__})
     visited = set()
     privacy = Counter()
-    excluded_parents = excluded_parents if excluded_parents is not None else set()
+    attachment_scope = 0
+    excluded_urls = excluded_urls if excluded_urls is not None else set()
     while queued and len(visited) < max_documents:
         url, pub, parent, label, depth = queued.popleft()
-        if url in visited:
+        if url in visited or url in skip_urls or url in excluded_urls:
             continue
         visited.add(url)
         try:
             raw = fetch(url)
             effective = getattr(fetch, "effective_urls", {}).get(url, url)
+            if effective in excluded_urls:
+                excluded_urls.add(url)
+                continue
             digest = hashlib.sha256(raw).hexdigest()
             date_origin = "parent_date" if parent and pub else None
             document_coverage = []
@@ -578,7 +595,7 @@ def collect_evidence(
                 title = label or urlsplit(url).path.rsplit("/", 1)[-1]
                 if not is_public(title):
                     privacy["privacy_excluded_document"] += 1
-                    excluded_parents.update((url, effective))
+                    excluded_urls.update((url, effective))
                     continue
                 if not pub:
                     document_coverage.append({"url": url, "issue": "publication_date_unknown"})
@@ -599,7 +616,7 @@ def collect_evidence(
                     for part in chunks(text):
                         passages.append(Passage(url, title, captured, digest, part, n, pub, how))
                 if filtered and len(passages) == start:
-                    excluded_parents.update((url, effective))
+                    excluded_urls.update((url, effective))
                     continue
             else:
                 if urlsplit(url).path.lower().endswith(".pdf"):
@@ -608,7 +625,10 @@ def collect_evidence(
                 title, prose = html_passages(raw, effective)
                 if not is_public(title):
                     privacy["privacy_excluded_document"] += 1
-                    excluded_parents.update((url, effective))
+                    excluded_urls.update((url, effective))
+                    # Only inspect links in the HTML already in memory; do not recurse or fetch.
+                    if depth < 1 and next(attachment_links(raw, effective), None) is not None:
+                        attachment_scope += 1
                     continue
                 live_pub = published_html(raw, cfg.get("timezone", "Europe/Madrid"))
                 if pub and live_pub and pub != live_pub:
@@ -630,7 +650,10 @@ def collect_evidence(
                         continue
                     passages.append(Passage(url, title, captured, digest, part, published=pub))
                 if filtered and len(passages) == start:
-                    excluded_parents.update((url, effective))
+                    excluded_urls.update((url, effective))
+                    # Only inspect links in the HTML already in memory; do not recurse or fetch.
+                    if depth < 1 and next(attachment_links(raw, effective), None) is not None:
+                        attachment_scope += 1
                     continue
                 if not pub:
                     document_coverage.append({"url": url, "issue": "publication_date_unknown"})
@@ -691,14 +714,23 @@ def collect_evidence(
                 coverage.append({"url": url, "issue": "ledger_excerpt_not_full_source"})
     if queued:
         coverage.append({"issue": "document_limit", "remaining": len(queued)})
-    _forget_excluded_parents(documents, excluded_parents)
+    documents, passages = _without_excluded_sources(documents, passages, excluded_urls)
+    coverage = [row for row in coverage if row.get("url") not in excluded_urls]
     # Never attach the rejected text, page number, URL or a per-document identifier.
     coverage.extend({"issue": reason, "count": count} for reason, count in sorted(privacy.items()))
+    if attachment_scope:
+        coverage.append(
+            {
+                "issue": "privacy_parent_attachments_not_reviewed",
+                "kind": "scope_limit",
+                "count": attachment_scope,
+            }
+        )
     return documents, passages, coverage
 
 
 def collect_history(
-    cfg, month, fetch, aliases, captured, ocr, language, known, ocr_budget, *, excluded_parents=None
+    cfg, month, fetch, aliases, captured, ocr, language, known, ocr_budget, *, excluded_urls=None
 ):
     seeds, limited, known_urls = [], [], {doc["url"] for doc in known}
     for alias in aliases:
@@ -722,21 +754,26 @@ def collect_history(
         language=language,
         max_documents=30,
         ocr_budget=ocr_budget,
-        excluded_parents=excluded_parents,
+        excluded_urls=excluded_urls,
+        # Also deduplicate attachments discovered while traversing newly found notices.
+        skip_urls=known_urls,
     )
     return docs, passages, [*limited, *coverage]
 
 
 def merge_history_evidence(
-    documents, passages, history_documents, history_passages, *, excluded_parents=frozenset()
+    documents, passages, history_documents, history_passages, *, excluded_urls=None
 ):
     """Keep provenance from the primary collection when search re-finds a document."""
     known = {doc["url"] for doc in documents}
     novel = {doc["url"] for doc in history_documents} - known
     merged = [*documents, *(doc for doc in history_documents if doc["url"] in novel)]
     # An excluded parent may only have been encountered in the history search.
-    _forget_excluded_parents(merged, excluded_parents)
-    return merged, [*passages, *(part for part in history_passages if part.url in novel)]
+    return _without_excluded_sources(
+        merged,
+        [*passages, *(part for part in history_passages if part.url in novel)],
+        excluded_urls,
+    )
 
 
 def _normalized(value):
@@ -1076,7 +1113,7 @@ def main(argv=None):
             ledger_problems = [{"issue": "daily_ledger_read_failed"}]
     web = OfficialWeb()
     ocr_budget = OcrBudget()
-    excluded_parents = set()  # Per-run privacy bookkeeping, never part of the dossier.
+    excluded_urls = set()  # Per-run privacy bookkeeping, never part of the dossier.
     try:
         settings = config(args.town)
         docs, passages, coverage = collect_evidence(
@@ -1090,7 +1127,7 @@ def main(argv=None):
             language=args.ocr_language,
             snapshots=snapshots,
             ocr_budget=ocr_budget,
-            excluded_parents=excluded_parents,
+            excluded_urls=excluded_urls,
         )
         if month_wide:
             aliases = suggest_dossiers(docs, args.month)
@@ -1105,16 +1142,18 @@ def main(argv=None):
                     args.ocr_language,
                     docs,
                     ocr_budget,
-                    excluded_parents=excluded_parents,
+                    excluded_urls=excluded_urls,
                 )
                 docs, passages = merge_history_evidence(
-                    docs, passages, extras[0], extras[1], excluded_parents=excluded_parents
+                    docs, passages, extras[0], extras[1], excluded_urls=excluded_urls
                 )
                 coverage.extend(extras[2])
                 args.dossier = aliases
     finally:
         web.client.close()
     coverage.extend(ledger_problems)
+    # The history pass can exclude aliases whose coverage was recorded in the first pass.
+    coverage = [row for row in coverage if row.get("url") not in excluded_urls]
     selected, missing = selected_passages(
         passages, args.dossier, args.month, include_month=month_wide, coverage=coverage
     )

@@ -237,6 +237,8 @@ def write_draft(raw, *, env=None, caller=None):
         return {"status": kind, "dossier_sha256": sha, **fields}
 
     values = env if env is not None else os.environ
+    if values.get("REVIEW_POLICY_APPROVED") != "yes":
+        return state("review_policy_unapproved"), None
     try:
         rules = allowed_source_rules(values.get("REVIEW_SOURCE_URLS", ""))
     except (ValueError, TypeError):
@@ -359,6 +361,7 @@ _COVERAGE_LABELS = {
     "privacy_excluded_document": "Documents exclosos per privadesa",
     "privacy_excluded_page": "Pàgines excloses per privadesa",
     "privacy_excluded_block": "Fragments exclosos per privadesa",
+    "privacy_parent_attachments_not_reviewed": "Avisos exclosos amb annexos no revisats",
     "page_limit": "Pàgina fora del límit de lectura",
     "pdf_pages_not_selected": "PDF amb pàgines no incloses al dossier de redacció",
     "pdf_native_layer_unverified": "PDF llegit per la capa de text; imatges no verificades",

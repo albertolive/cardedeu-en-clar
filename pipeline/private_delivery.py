@@ -275,7 +275,12 @@ def stage_reviewed(town, month, source, approved_digest):
         raise ReviewError("Ja existeix un número per a aquest mes; no se sobreescriu.") from None
     finally:
         if temp is not None:
-            temp.unlink(missing_ok=True)
+            try:
+                temp.unlink(missing_ok=True)
+            except OSError:
+                # The private, ignored temp file is not an edition. A cleanup error
+                # does not undo a successful link or supersede the original error.
+                print("Avís: no s’ha pogut eliminar un fitxer temporal privat.", file=sys.stderr)
 
 
 def main():
