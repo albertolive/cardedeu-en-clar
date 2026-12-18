@@ -2,13 +2,11 @@
 
 import argparse
 import hashlib
-import io
 import json
 import os
 import smtplib
 import ssl
 import sys
-import zipfile
 from datetime import date, datetime, timedelta
 from email.errors import HeaderParseError
 from email.headerregistry import Address
@@ -41,6 +39,8 @@ def resolve_month(town, value="", today=None):
 
 
 def mail_config():
+    if os.environ.get("REVIEW_POLICY_APPROVED") != "yes":
+        raise ReviewError("Falta l’aprovació de la política de fonts i del lliurament privat.")
     names = ("HOST", "PORT", "USER", "PASSWORD", "FROM", "TO")
     data = {n: os.environ.get("REVIEW_SMTP_" + n, "") for n in names}
     if not all(data.values()):
@@ -95,19 +95,37 @@ def package(directory, town, month):
                 raise ValueError
         if edition["dossier_sha256"] != writer["dossier_sha256"]:
             raise ValueError
+        excluded = writer.get("excluded", {})
+        if not isinstance(excluded, dict):
+            raise TypeError
+        if any(excluded.get(k) for k in ("privacy", "unapproved_source")):
+            status = "incomplete"
     except (TypeError, KeyError, ValueError):
         raise ReviewError("Dossier o redacció incompatible, incomplet o modificat.") from None
-    archive = io.BytesIO()
-    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as z:
-        for name, body in route.items():
-            z.writestr(name, body)
-    data = archive.getvalue()
-    if len(data) + len(route["edition.html"]) > LIMIT:
-        raise ReviewError("El dossier excedeix el límit d'enviament; no s'ha enviat.")
-    return data, status, route["edition.html"]
+    # Export NO raw dossier, technical preview, writer status, attached edition JSON or
+    # pathname. Only the trusted writer's HTML and fixed metadata leave the runner.
+    html = route["edition.html"]
+    if len(html) > LIMIT:
+        raise ReviewError("L’edició excedeix el límit d'enviament; no s'ha enviat.")
+    manifest = (
+        json.dumps(
+            {
+                "town": town,
+                "month": month,
+                "coverage": status,
+                "status": "private_draft",
+                "html_sha256": hashlib.sha256(html).hexdigest(),
+                "dossier_sha256": hashlib.sha256(route["evidence.json"]).hexdigest(),
+            },
+            ensure_ascii=False,
+            indent=2,
+        ).encode()
+        + b"\n"
+    )
+    return html, manifest, status
 
 
-def send(town, month, body, status, *, html=None, context=None):
+def send(town, month, html, status, *, manifest=None, context=None):
     cfg = mail_config()
     message = EmailMessage()
     message["From"] = cfg["FROM"]
@@ -117,7 +135,7 @@ def send(town, month, body, status, *, html=None, context=None):
     # Same logical issue across retries. SMTP cannot guarantee exactly-once delivery.
     domain = Address(addr_spec=cfg["FROM"]).domain
     message["Message-ID"] = f"<enclar.{town}.{month}.{status}@{domain}>"
-    if body is None:
+    if html is None:
         message.set_content("No s’ha pogut preparar la proposta mensual. No s’ha publicat res.")
     else:
         note = (
@@ -126,14 +144,17 @@ def send(town, month, body, status, *, html=None, context=None):
             else "La proposta requereix revisió editorial."
         )
         message.set_content(
-            f"{note} Obre l’HTML adjunt per llegir el número; el ZIP conté el dossier. "
+            f"{note} Obre l’HTML adjunt per llegir el número i les cites. "
             "No s’ha publicat res. No el reenviïs com a número revisat."
         )
         message.add_attachment(
             html, maintype="text", subtype="html", filename=f"{town}-{month}.html"
         )
         message.add_attachment(
-            body, maintype="application", subtype="zip", filename=f"{town}-{month}-revisio.zip"
+            manifest,
+            maintype="application",
+            subtype="json",
+            filename=f"{town}-{month}-integritat.json",
         )
     # Implicit TLS only. No fallback to unauthenticated/plaintext transport.
     with smtplib.SMTP_SSL(
@@ -223,9 +244,9 @@ def main():
             send(a.town, target, None, "failed")
             print("Avís privat acceptat pel servidor de correu.")
         else:
-            body, status, html = package(a.directory, a.town, target)
+            html, manifest, status = package(a.directory, a.town, target)
             if a.send:
-                send(a.town, target, body, status, html=html)
+                send(a.town, target, html, status, manifest=manifest)
             print("Estat editorial:", status)
             print("SMTP: missatge acceptat." if a.send else "Prova sense enviament.")
         return 0

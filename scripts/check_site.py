@@ -94,7 +94,9 @@ for town_file in sorted(Path("municipis").glob("*/municipi.json")):
         canonical = version.select_one('link[rel="canonical"]')
         if canonical:
             assert urlsplit(canonical["href"]).path == dated_path, (town, canonical)
-    official = {d["url"] for d in json.loads((folder / "terminis.json").read_text())}
+    official = {
+        d["url"] for d in json.loads((folder / "terminis.json").read_text()) if d.get("actionable")
+    }
     assert {a["href"] for a in town_page.select(".date-row .dtitle")} == official, town
     home_href = nav.select_one('a[aria-current="page"]')["href"]
     landing = root / home_href.lstrip("/") / "index.html"

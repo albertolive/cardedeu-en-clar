@@ -1,5 +1,6 @@
 ---
 import { nice, type Town } from '../lib/catalog';
+import { deadlineWindow, endsBeforeNextIssue } from '../lib/deadline-window';
 import Dates from './Dates.astro';
 import Icon from './Icon.astro';
 import Story from './Story.astro';
@@ -11,7 +12,10 @@ interface Props {
 }
 
 const { town, issue, frontPage = false } = Astro.props;
-const showDates = frontPage && town.dates.length > 0;
+const actionableDates = town.dates.filter((d) => d.actionable);
+const showDates = frontPage && actionableDates.length > 0;
+const window = deadlineWindow(town.timezone);
+const hasUrgentDates = showDates && actionableDates.some((d) => endsBeforeNextIssue(d.end, window));
 const permalink = town.base + 'edicions/' + issue.key + '/';
 ---
 
@@ -30,7 +34,7 @@ const permalink = town.base + 'edicions/' + issue.key + '/';
     <Icon name="print" /> Imprimeix
   </button>
   {showDates && (
-    <a class="more" href="#_dates">
+    <a class="more" href="#_dates" data-deadlines-link hidden={!hasUrgentDates}>
       Dates clau
     </a>
   )}
@@ -52,7 +56,7 @@ const permalink = town.base + 'edicions/' + issue.key + '/';
   <>
     <Story item={a} town={town} illustrated={i === 0} />
     {i === 0 && showDates && (
-      <aside id="_dates" aria-labelledby="_dates-title">
+      <aside id="_dates" aria-labelledby="_dates-title" data-deadlines-panel hidden={!hasUrgentDates}>
         <h2 id="_dates-title">Dates clau per actuar</h2>
         <Dates town={town} compact />
         <a class="more" href={town.base + 'terminis/'}>
@@ -62,3 +66,9 @@ const permalink = town.base + 'edicions/' + issue.key + '/';
     )}
   </>
 ))}
+
+<style>
+  [data-deadlines-link][hidden] {
+    display: none;
+  }
+</style>

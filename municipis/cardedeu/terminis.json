@@ -29,7 +29,8 @@
     "title": "Preinscripció a La Granada",
     "detail": "Del 22 al 29 de desembre, ambdós inclosos.",
     "url": "https://www.cardedeu.cat/temes/educacio/proces-dadmissio-extraordinari-emb-la-granada",
-    "article": "2026-12/la-granada"
+    "article": "2026-12/la-granada",
+    "actionable": true
   },
   {
     "start": null,
@@ -37,7 +38,8 @@
     "title": "Vot a les municipals · Ciutadania de la UE",
     "detail": "Data límit per manifestar la voluntat de votar si encara no ho has fet.",
     "url": "https://www.cardedeu.cat/actualitat/avisos/informacio-sobre-els-tramits-perque-les-persones-estrangeres-puguin-votar-a-les-eleccions-municipals-de-2027.html",
-    "article": "2026-12/vot"
+    "article": "2026-12/vot",
+    "actionable": true
   },
   {
     "start": "2026-12-31",
@@ -45,7 +47,8 @@
     "title": "Reclamacions de La Granada",
     "detail": "Revisa la puntuació provisional abans de reclamar.",
     "url": "https://www.cardedeu.cat/temes/educacio/proces-dadmissio-extraordinari-emb-la-granada",
-    "article": "2026-12/la-granada"
+    "article": "2026-12/la-granada",
+    "actionable": true
   },
   {
     "start": "2027-01-08",
@@ -53,7 +56,8 @@
     "title": "Matrícula a La Granada",
     "detail": "Per a les famílies que hagin obtingut plaça.",
     "url": "https://www.cardedeu.cat/temes/educacio/proces-dadmissio-extraordinari-emb-la-granada",
-    "article": "2026-12/la-granada"
+    "article": "2026-12/la-granada",
+    "actionable": true
   },
   {
     "start": "2026-12-01",
@@ -61,7 +65,8 @@
     "title": "Vot als comicis · Països amb acord",
     "detail": "Consulta els requisits de residència per a cada nacionalitat.",
     "url": "https://www.cardedeu.cat/actualitat/avisos/informacio-sobre-els-tramits-perque-les-persones-estrangeres-puguin-votar-a-les-eleccions-municipals-de-2027.html",
-    "article": "2026-12/vot"
+    "article": "2026-12/vot",
+    "actionable": true
   },
   {
     "start": "2026-12-11",

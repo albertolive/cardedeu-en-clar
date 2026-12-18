@@ -5,17 +5,19 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 from collections import Counter
 from datetime import date
 from html import escape
 from pathlib import Path
 from typing import Literal
+from urllib.parse import unquote, urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from .evidence import Passage, official_url, private_write
-from .llm import LLMFormatError, complete_json, configured_candidates
+from .llm import PROVIDERS, LLMFormatError, complete_json, configured_candidates
 from .store import ROOT
 from .taxonomy import is_public
 
@@ -105,7 +107,55 @@ def encode(obj) -> str:
     return json.dumps(obj, ensure_ascii=False, indent=2) + "\n"
 
 
-def source_index(data):
+def _policy_url(raw):
+    """Require a canonical, non-root HTTPS URL from approved official origins."""
+    if not isinstance(raw, str) or not raw or len(raw) > 2048 or official_url(raw) != raw:
+        raise ValueError("source approval URL")
+    url = urlsplit(raw)
+    decoded = unquote(raw, errors="strict")
+    if (
+        not url.path.startswith("/")
+        or url.path == "/"
+        or any(c.isspace() for c in raw)
+        or any(not c.isprintable() or c in "*\\#" for c in decoded)
+        or any(
+            unquote(segment, errors="strict") in {"", ".", ".."}
+            or any(c in "/\\%" for c in unquote(segment, errors="strict"))
+            for segment in url.path.strip("/").split("/")
+        )
+        or "//" in url.path
+    ):
+        raise ValueError("source approval URL")
+    return url
+
+
+def allowed_source_rules(value):
+    """An empty, malformed, or broad source policy is not permission."""
+    rules = json.loads(value)
+    if not isinstance(rules, list) or not rules:
+        raise ValueError("source approval list")
+    return tuple(_policy_url(rule) for rule in rules)
+
+
+def source_is_approved(raw, rules):
+    try:
+        url = _policy_url(raw)
+    except ValueError:
+        return False
+    return any(
+        url == rule
+        or (
+            not rule.query
+            and rule.path.endswith("/")
+            and not url.query
+            and url.netloc == rule.netloc
+            and url.path.startswith(rule.path)
+        )
+        for rule in rules
+    )
+
+
+def source_index(data, *, rules=None, require_effective_url=False):
     month = data["month"]
     if date.fromisoformat(month + "-01").isoformat()[:7] != month:
         raise ValueError("period")
@@ -127,6 +177,14 @@ def source_index(data):
             or p.method not in {"html", "native", "ocr"}
         ):
             raise ValueError("source")
+        effective_url = doc.get("effective_url")
+        if rules is not None and (
+            not source_is_approved(p.url, rules)
+            or (require_effective_url and not effective_url)
+            or (effective_url is not None and not source_is_approved(effective_url, rules))
+        ):
+            excluded["unapproved_source"] += 1
+            continue
         if not suitable(p.title, p.text) or not suitable(doc["title"]):
             excluded["privacy"] += 1
             continue
@@ -170,9 +228,14 @@ def write_draft(raw, *, env=None, caller=None):
     def state(kind, **fields):
         return {"status": kind, "dossier_sha256": sha, **fields}
 
+    values = env if env is not None else os.environ
+    try:
+        rules = allowed_source_rules(values.get("REVIEW_SOURCE_URLS", ""))
+    except (ValueError, TypeError):
+        return state("source_policy_unconfigured"), None
     try:
         data = json.loads(raw)
-        index, excluded = source_index(data)
+        index, excluded = source_index(data, rules=rules, require_effective_url=caller is None)
         issues = Counter(str(item["issue"]) for item in data["coverage"])
     except (ValueError, KeyError, TypeError, AttributeError):
         return state("evidence_invalid"), None
@@ -181,7 +244,8 @@ def write_draft(raw, *, env=None, caller=None):
     if not any(period == "current" and kind != "parent_date" for _, period, kind in index.values()):
         return state("no_supported_claims", **base), None
     try:
-        if not configured_candidates(env):
+        provider = values.get("AI_PROVIDER", "").strip().lower()
+        if provider not in PROVIDERS or not configured_candidates(values):
             return state("model_unconfigured", **base), None
     except RuntimeError:
         return state("model_unconfigured", **base), None
@@ -210,7 +274,7 @@ def write_draft(raw, *, env=None, caller=None):
             Edition,
             max_tokens=7000,
             temperature=0.1,
-            env=env,
+            env=values,
             caller=caller,
             max_attempts=3,
         )
@@ -236,6 +300,7 @@ def write_draft(raw, *, env=None, caller=None):
         **state("private_draft"),
         "month": data["month"],
         "review_required": True,
+        "source_policy": "operator_approved_routes_not_anonymization",
         "validation": "literal_provenance_only",
         "model": result.model,
         "provider": result.provider,
@@ -304,10 +369,14 @@ def render(draft):
             src = draft["sources"][key]
             parts.append(f'<a href="{h(src["citation"], quote=True)}">{h(src["title"])}</a> ')
         parts.append("</p>")
+    if draft["excluded"].get("unapproved_source"):
+        parts.append(
+            f"<p>Fragments de fonts no autoritzades: {draft['excluded']['unapproved_source']}.</p>"
+        )
     parts.append(
         f"<p>Incidències de cobertura: {sum(draft['coverage_issues'].values())}. "
         f"Fragments no utilitzats: {len(draft['not_selected_for_edition'])}. "
-        "No és un registre exhaustiu; consulta el dossier adjunt.</p></main></html>"
+        "No és un registre exhaustiu; obre les fonts citades per revisar-lo.</p></main></html>"
     )
     return "\n".join(parts) + "\n"
 

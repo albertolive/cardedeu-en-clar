@@ -1,5 +1,6 @@
 ---
 import { nice, shortMonth, type Town } from '../lib/catalog';
+import { deadlineWindow, endsBeforeNextIssue } from '../lib/deadline-window';
 import Icon from './Icon.astro';
 
 interface Props {
@@ -9,8 +10,10 @@ interface Props {
 
 const { town, compact = false } = Astro.props;
 // The issue foregrounds reviewed editorial dates, never an inferred action from a notice expiry.
-const dates = compact ? town.allDates.filter((d) => d.origin === 'editorial') : town.allDates;
-const today = new Intl.DateTimeFormat('sv-SE', { timeZone: town.timezone }).format();
+const dates = compact
+  ? town.allDates.filter((d) => d.origin === 'editorial' && d.actionable)
+  : town.allDates;
+const window = deadlineWindow(town.timezone);
 const limit = compact ? 2 : Infinity;
 let visible = 0;
 ---
@@ -33,7 +36,8 @@ let visible = 0;
   )}
   {dates.map((d) => {
     const isInternal = !compact && Boolean(d.article);
-    const show = d.end >= today && visible < limit;
+    const show =
+      visible < limit && (compact ? endsBeforeNextIssue(d.end, window) : d.end >= window.today);
     if (show) visible++;
     const primaryHref = isInternal ? town.base + 'articles/' + d.article + '/' : d.url;
     return (
@@ -79,31 +83,40 @@ let visible = 0;
       </div>
     );
   })}
-  <p class="empty" aria-live="polite" hidden={visible > 0}>
-    No hi ha dates en aquesta selecció. Consulta també les{' '}
-    <a href={town.base + 'fonts/'}>fonts oficials</a>.
-  </p>
+  {!compact && (
+    <p class="empty" aria-live="polite" hidden={visible > 0}>
+      No hi ha dates en aquesta selecció. Consulta també les{' '}
+      <a href={town.base + 'fonts/'}>fonts oficials</a>.
+    </p>
+  )}
 </div>
 <script>
+  import { deadlineWindow, endsBeforeNextIssue } from '../lib/deadline-window';
+
   for (const wrap of document.querySelectorAll<HTMLElement>('[data-deadlines]')) {
     const compact = wrap.dataset.compact === 'true';
     const limit = Number(wrap.dataset.limit ?? Infinity);
     const rows = Array.from(wrap.querySelectorAll<HTMLElement>('.date-row'));
     const buttons = wrap.querySelectorAll<HTMLButtonElement>('button[data-status]');
     const emptyEl = wrap.querySelector<HTMLElement>('.empty');
+    const panel = wrap.closest<HTMLElement>('[data-deadlines-panel]');
+    const link = compact ? document.querySelector<HTMLElement>('[data-deadlines-link]') : null;
     const params = new URLSearchParams(location.search);
     let past = !compact && params.get('estat') === 'finalitzats';
 
     function update() {
-      const today = new Intl.DateTimeFormat('sv-SE', { timeZone: wrap.dataset.zone }).format();
+      const window = deadlineWindow(wrap.dataset.zone || 'UTC');
       let count = 0;
       for (const row of rows) {
-        const expired = (row.dataset.end ?? '') < today;
-        const show = expired === past && count < limit;
+        const end = row.dataset.end ?? '';
+        const show =
+          count < limit && (compact ? endsBeforeNextIssue(end, window) : end < window.today === past);
         row.hidden = !show;
         if (show) count++;
       }
       if (emptyEl) emptyEl.hidden = count > 0;
+      if (panel) panel.hidden = count === 0;
+      if (link) link.hidden = count === 0;
       buttons.forEach((b) => {
         const on = (b.dataset.status === 'past') === past;
         b.classList.toggle('on', on);

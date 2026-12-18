@@ -41,14 +41,14 @@ uv run --frozen python -m pipeline collect cardedeu --ocr
 uv run --frozen python -m pipeline publish cardedeu
 uv run --frozen python -m pipeline status cardedeu
 uv run --frozen python -m pipeline draft cardedeu --month 2026-12
-uv run --frozen python -m pipeline compose cardedeu --month 2027-01
+uv run --frozen python -m pipeline.evidence cardedeu --month 2027-01 --output var/private/cardedeu/2027-01
 ```
 
 1. `collect` consulta les fonts configurades a `municipi.json`: els tres canals RSS municipals (incloent-hi les fotografies del mateix domini municipal que passen el filtre heurístic de drets sobre ruta, `alt`, `title` i `<figcaption>`), les pàgines clau (POUM, ordenances i actes del Ple), l’API i RSS oficial de l’e-Tauler (amb dates de retirada oficials) i el cercador del BOPB. Desa els textos, metadades, imatges i annexos PDF en privat (`var/ledger.sqlite` o Cloudflare D1). El codi de sortida `2` indica cobertura parcial.
 2. `publish` classifica les novetats públiques dels darrers 60 dies per secció i tema, aplica el filtre de patrons de privadesa al títol i al text recollit i actualitza `municipis/<vila>/novetats.json` amb metadades oficials i enllaços directes a les imatges municipals que superen el filtre. Si no hi ha canvis, manté el fitxer intacte.
 3. Les novetats oficials apareixen automàticament a la portada, a `/cardedeu/actualitat/` (amb filtres per font i secció), dins cada dossier temàtic (`/cardedeu/temes/<tema>/`), als terminis quan tenen data oficial de retirada a l’e-Tauler i al cercador.
 4. `draft` genera un dossier privat Markdown i un `.draft.json` preclassificat per preparar el número mensual manualment.
-5. `compose` redacta automàticament una proposta completa d’edició mensual (`municipis/<vila>/edicions/AAAA-MM.json`) i un resum de revisió (`var/<vila>/AAAA-MM.pr.md`) a partir dels documents públics de D1, verificant que totes les URLs citades existeixin al registre oficial i passin el filtre de privadesa.
+5. El mòdul pipeline.evidence prepara el dossier del mes amb les omissions indicades. El redactor pipeline.evidence_writer contrasta les cites quan hi ha un proveïdor i una política de fonts aprovats. Cap dels dos escriu a municipis/<vila>/edicions/. Vegeu [lliurament privat](docs/lliurament-privat.md).
 6. Encaminament d’IA amb fallback automàtic (`pipeline/llm.py`, ordenat per capacitat gratuïta vigent el desembre de 2026):
    - **Google Gemini API** (`GEMINI_API_KEY`): `gemini-4-hydrogen` → `gemini-3.8-flash` → `gemini-3.5-flash`.
    - **OpenRouter** (`OPENROUTER_API_KEY`): `z-ai/glm-5.3:free` → `nvidia/nemotron-3-ultra-550b-a55b:free` → `google/gemma-4-31b-it:free` → `openrouter/free`.
@@ -59,7 +59,7 @@ uv run --frozen python -m pipeline compose cardedeu --month 2027-01
 
 - `.github/workflows/check.yml`: executa Ruff, `astro check`, proves unitàries, prova de dos municipis, compilació i verificació completa d’HTML, SEO, capçaleres, enllaços, imatges, RSS i sitemap.
 - `.github/workflows/sync.yml`: cron diari a les 05:17 UTC (i execució manual). Requereix emmagatzematge persistent Cloudflare D1 (`D1_TOKEN`, `CF_ACCOUNT_ID` i `D1_DATABASE_ID`) per recollir fonts oficials, conservar l’històric davant caigudes parcials, actualitzar `novetats.json`, validar la compilació i fer `commit` a `main` només quan hi ha novetats.
-- `.github/workflows/monthly.yml`: cron el dia 1 de cada mes a les 07:05 UTC (i execució manual). Recupera el dossier de tot el mes anterior, redacta una proposta i l’envia només a la bústia privada configurada. L’execució manual és una prova sense enviament; no obre PRs ni publica res. [Configuració, prova privada i pas de revisió](docs/lliurament-privat.md).
+- `.github/workflows/monthly.yml`: cron el dia 1 de cada mes a les 07:05 UTC (i execució manual). Recupera el dossier del mes anterior amb les omissions indicades, redacta una proposta i l’envia només a la bústia privada configurada. L’execució manual és una prova sense enviament; no obre PRs ni publica res. [Configuració, prova privada i pas de revisió](docs/lliurament-privat.md).
 - `.github/workflows/deploy.yml`: compila el web estàtic i el desplega a Cloudflare Workers Static Assets (`wrangler.jsonc`) en cada actualització de `main` o després del cron diari quan `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` i la variable de repositori `SITE_URL` (origen HTTPS de producció) són configurats. Sense credencials de Cloudflare, només executa les comprovacions (`astro check`, compilació i `check_site.py`).
 - `.github/workflows/pullfrog.yml`: execució de l’agent Pullfrog via `workflow_dispatch` (activat per l’app de GitHub de Pullfrog en obrir PRs o manualment amb un prompt).
 

@@ -202,7 +202,7 @@ def report(db, town, month, candidates=None):
         first.astimezone(UTC).isoformat(),
         after.astimezone(UTC).isoformat(),
     )
-    known, existing_topics = history(town)
+    known, _ = history(town)
     out = [
         f"# {cfg['name']} en clar · {month} · Revisió privada",
         "Canvis detectats durant el mes per data de lectura. La primera càrrega inclou antecedents. Verifica cada termini, import i votació amb els originals abans d’editar.",
@@ -222,14 +222,14 @@ def report(db, town, month, candidates=None):
             cleaned,
             r["excerpt"],
             category=r["category"],
-            existing_topics=existing_topics,
+            approved_topic=last[1] if last else None,
         )
         tag = "Seguiment de " + last[1] + " (" + last[0] + ")" if last else routed["section"]
         if last and r["revision"] == 1 and r["published"] and r["published"] <= last[0]:
             tag = "Antecedent ja citat · " + last[1]
         note = parse_note(r["summary"])
         section = resolve_section(routed, note)
-        topic = (last[1] if last else None) or routed["topic"] or "Per classificar"
+        topic = routed["topic"] or "Per classificar"
         # Hand off source-backed candidates only. A draft can never be built as an edition.
         if (
             candidates is not None
@@ -369,7 +369,10 @@ def _source_priority(row) -> tuple[int, int]:
 def compose_edition(db, town: str, month: str, *, caller=None, force: bool = False, now=None):
     if not re.fullmatch(r"\d{4}-(?:0[1-9]|1[0-2])", month):
         raise ValueError(f"Mes invàlid: {month}")
-    target = town_dir(town) / "edicions" / f"{month}.json"
+    # Legacy test-only composer. No ad-hoc invocation may bypass the reviewed writer.
+    if caller is None:
+        raise RuntimeError("Usa el flux privat pipeline.evidence i pipeline.evidence_writer")
+    target = VAR / "private" / town_dir(town).name / "legacy" / f"{month}.json"
     if target.exists() and not force:
         raise FileExistsError(f"L'edició {month} ja existeix: {target}")
 
@@ -424,7 +427,11 @@ def compose_edition(db, town: str, month: str, *, caller=None, force: bool = Fal
             continue
         title = clean_title(r["title"])
         excerpt = r["excerpt"] or ""
-        routed = classify(title, excerpt, category=r["category"], existing_topics=existing_topics)
+        known_match = known.get(url)
+        routed = classify(
+            title, excerpt, category=r["category"],
+            approved_topic=known_match[1] if known_match else None,
+        )
         if not routed["public"] or not is_public(title) or not is_public(excerpt):
             continue
         seen_urls.add(url)
@@ -434,7 +441,6 @@ def compose_edition(db, town: str, month: str, *, caller=None, force: bool = Fal
         raw_img = r.get("media_image")
         raw_alt = r.get("media_alt")
         image = is_reusable_image(raw_img, raw_alt, url) if raw_img else None
-        known_match = known.get(url)
         public_docs.append(
             {
                 "url": url,
@@ -444,7 +450,7 @@ def compose_edition(db, town: str, month: str, *, caller=None, force: bool = Fal
                 "published": r["published"] or (r["seen"] or "")[:10],
                 "expires": r["expires"],
                 "section": str(routed["section"]),
-                "topic": (known_match[1] if known_match else None) or routed["topic"],
+                "topic": routed["topic"],
                 "note": corr.get("note") if corr else None,
                 "excerpt": excerpt[:MAX_MONTHLY_EXCERPT],
                 "image": image,
@@ -573,6 +579,7 @@ def compose_edition(db, town: str, month: str, *, caller=None, force: bool = Fal
         "pdf": None,
         "articles": articles,
     }
+    target.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
     target.write_text(json.dumps(edition, ensure_ascii=False, indent=2) + "\n")
 
     errors = db.execute(

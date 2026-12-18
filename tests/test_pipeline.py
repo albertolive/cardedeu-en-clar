@@ -281,19 +281,18 @@ class PipelineTests(TestCase):
         res = collect(self.db, "cardedeu", fake_fetch, settings=multi_cfg, now=NOW)
         self.assertEqual(res["errors"], {})
         self.assertEqual(res["changes"], 3)
-        items = build_novetats(self.db, "cardedeu", now=NOW)
+        approved_url = "https://bop.diba.cat/anunci/4024848/poum-cardedeu"
+        with patch("pipeline.publish.history", return_value=(
+            {approved_url: ("2026-12-17", "El nou POUM")}, ("El nou POUM",)
+        )):
+            items = build_novetats(self.db, "cardedeu", now=NOW)
         self.assertEqual(len(items), 3)
         by_url = {it["sourceUrl"]: it for it in items}
         et_item = next(it for it in items if it["source"] == "e-Tauler")
         self.assertEqual(et_item["expires"], "2027-01-27")
-        self.assertEqual(et_item["topic"], "Gestió dels residus")
-        self.assertEqual(
-            by_url["https://bop.diba.cat/anunci/4024848/poum-cardedeu"]["topic"], "El nou POUM"
-        )
-        self.assertEqual(
-            by_url["https://bop.diba.cat/anunci/4024900/pressupost-cardedeu"]["topic"],
-            "Pressupost municipal",
-        )
+        self.assertIsNone(et_item["topic"])
+        self.assertEqual(by_url[approved_url]["topic"], "El nou POUM")
+        self.assertIsNone(by_url["https://bop.diba.cat/anunci/4024900/pressupost-cardedeu"]["topic"])
 
         bad_db = Local(":memory:")
         try:
@@ -341,10 +340,14 @@ class PipelineTests(TestCase):
         )
         routed = classify(
             "Aprovació del programa de participació del POUM",
-            existing_topics=("El nou POUM", "Gestió dels residus"),
         )
         self.assertEqual(routed["section"], "Urbanisme")
-        self.assertEqual(routed["topic"], "El nou POUM")
+        self.assertIsNone(routed["topic"])
+        self.assertIsNone(classify("Una escola prop de la Granada")["topic"])
+        self.assertEqual(
+            classify("Nou dossier d’interès", approved_topic="L’observatori del torrent")["topic"],
+            "L’observatori del torrent",
+        )
         self.assertEqual(classify("Pressupostos participatius 2027")["section"], "Participació")
         self.assertEqual(classify("Pressupost participatiu de joves")["section"], "Participació")
         self.assertEqual(
@@ -866,7 +869,15 @@ class PipelineTests(TestCase):
                     art["image"], "https://www.cardedeu.cat/media/repository/imatges/poum.jpg"
                 )
                 self.assertEqual(art["imageCredit"], "Ajuntament de Cardedeu")
+                self.assertEqual(target, var_dir / "private/cardedeu/legacy/2027-01.json")
                 self.assertTrue(target.is_file())
+                self.assertFalse((tdir / "edicions/2027-01.json").exists())
+                with self.assertRaises(RuntimeError):
+                    compose_edition(self.db, "cardedeu", "2026-12", force=True)
+                self.assertEqual(
+                    (tdir / "edicions/2026-12.json").read_bytes(),
+                    (ROOT / "municipis/cardedeu/edicions/2026-12.json").read_bytes(),
+                )
                 self.assertTrue((var_dir / "cardedeu" / "2027-01.pr.md").is_file())
                 sent_urls = {d["url"] for d in sent_payloads[0]["documents"]}
                 self.assertEqual(sent_urls, {url_ok})

@@ -90,6 +90,98 @@ class EvidenceTests(unittest.TestCase):
         self.assertIn("observatori del torrent", suggest_dossiers(docs, MONTH))
         self.assertFalse(suggest_dossiers(docs, "2026-09"))
 
+    def test_month_wide_does_not_hide_unrelated_one_off_or_budget_omissions(self):
+        same = Passage(
+            SEED,
+            "Observatori del torrent",
+            NOW,
+            "a" * 64,
+            "L’observatori del torrent rep una nova aprovació.",
+            published="2026-12-17",
+        )
+        one_off = Passage(
+            DISTRACTOR,
+            "Reobertura d’un pont",
+            NOW,
+            "b" * 64,
+            "El pont resta obert després de l’actuació.",
+            published="2026-12-16",
+        )
+        values = [same, one_off]
+        results, _ = selected_passages(
+            values, ["observatori del torrent"], MONTH, include_month=True
+        )
+        self.assertEqual({p.url for p in results}, {SEED, DISTRACTOR})
+        gaps = []
+        selected_passages(
+            values,
+            ["observatori del torrent"],
+            MONTH,
+            include_month=True,
+            max_monthly_documents=1,
+            coverage=gaps,
+        )
+        self.assertEqual(gaps, [{"issue": "monthly_editorial_budget", "remaining": 1}])
+
+    def test_ledger_excerpt_for_broken_source_is_not_sent_as_evidence(self):
+        snapshot = {
+            "url": SEED,
+            "published": "2026-12-16",
+            "parent": None,
+            "seen": NOW,
+            "title": "Original",
+            "digest": "a" * 64,
+            "excerpt": "Snippet of old file.",
+        }
+
+        def broken(_):
+            raise OSError("Unreachable")
+
+        docs, passages, covered = collect_evidence(
+            {"name": "Cardedeu", "timezone": "Europe/Madrid", "feeds": []},
+            MONTH,
+            broken,
+            snapshots=[snapshot],
+        )
+        self.assertFalse(docs)
+        self.assertFalse(passages)
+        self.assertIn({"url": SEED, "issue": "ledger_excerpt_not_full_source"}, covered)
+
+    def test_date_disagreement_with_daily_ledger_is_not_promoted_to_fact(self):
+        older = {
+            "url": SEED,
+            "published": "2026-12-15",
+            "parent": None,
+            "seen": NOW,
+            "title": "Original",
+            "digest": "a" * 64,
+            "excerpt": "Daily snapshot",
+        }
+        latest = {**older, "published": "2026-12-28"}
+        live = page(
+            "Acord sobre el torrent",
+            "2026-12-29",
+            "<p>Una data nova qüestiona les metadades de l’inventari.</p>",
+        )
+        docs, passages, covered = collect_evidence(
+            {"name": "Cardedeu", "timezone": "Europe/Madrid", "feeds": []},
+            MONTH,
+            {SEED: live}.__getitem__,
+            snapshots=[latest, older],
+        )
+        self.assertIsNone(docs[0]["published"])
+        self.assertIsNone(passages[0].published)
+        self.assertEqual(docs[0]["effective_url"], SEED)
+        self.assertIn(
+            {
+                "url": SEED,
+                "issue": "publication_date_conflict",
+                "inventory_date": "2026-12-28",
+                "source_date": "2026-12-29",
+            },
+            covered,
+        )
+
     def test_inventory_uses_publication_date_even_if_discovered_next_month(self):
         class Reader:
             def __init__(self):

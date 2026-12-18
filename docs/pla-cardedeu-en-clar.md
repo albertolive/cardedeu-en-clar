@@ -113,13 +113,64 @@ registrem les omissions i evitem el cost de reprocessar una empremta igual.
    desactivar l’entrega nova i tornar a la redacció manual amb el dossier. Si el
    canvi visual confon, revertir la plantilla, no destruir les rutes d’edicions.
 
-### Abast d’aquesta branca
+## Què implementa aquest PR i què cal validar
 
-Prova local d’ingestió i recuperació amb cites i HTML privat, mantenint separat
-el pipeline diari. Els fitxers i el PR documenten quins canvis s’han afegit a la
-portada i quina infraestructura d’entrega s’ha preparat. L’activació, el
-lliurament en una destinació autenticada i l’aprovació d’un número real no es
-consideren verificats fins completar el primer pilot privat. El calendari
-d’alertes, la migració a un índex D1 persistent, la cerca híbrida i l’automatització
-de l’export PDF no són condicions per aprovar els canvis reversibles de la brúixola
-editorial.
+- **Portada i publicació:** darrer número complet a portada, permalink del número,
+  índex, arxiu, impressió i PDF quan existeix. L’antic radar conserva l’enllaç, però
+  queda fora de la portada i del menú principal. El paquet privat no genera cap
+  commit públic; el pas de publicació és una acció posterior, manual i revisada.
+- **Fonts i dossier:** es pot llegir l’inventari acumulat de D1 amb un token
+  [D1 Read](https://developers.cloudflare.com/api/d1/methods/query/) o una còpia
+  SQLite de només lectura, i fer una repassada als portals oficials. La data de
+  captura i l’empremta dels bytes recuperats són diferents del \`seen\` i el digest
+  del fragment antic de D1. Quan no podem recuperar el document complet, anotem
+  què falta: no promovem un fragment antic a prova completa. Les crides a les
+  fonts tenen límits visibles; no prometen un arxiu històric íntegre.
+- **Dossiers generals:** els candidats es calculen amb frases repetides en
+  títols i es contrasten amb FTS5 i la cerca municipal. Una notícia única també
+  entra al dossier mensual, sense necessitat de tenir una etiqueta recurrent.
+  Incloure una pàgina com a context no certifica que sigui el mateix expedient.
+  Les etiquetes publicades del pilot es conserven, però el radar només vincula
+  un dossier si l’URL consta en una edició revisada. Una pàgina del mateix barri
+  no hereta l’etiqueta. Les fonts que requereixen comprovació manual apareixen
+  com a pendents.
+- **Redacció i entrega:** el redactor separa novetat, impacte, acció i antecedent,
+  valida la cita literal i les dades numèriques, i deixa buits explícits.
+  L’entrega només s’executa amb el proveïdor d’IA configurat de manera explícita
+  i una ruta SMTP privada. Cal aprovar expressament la política; només arriben
+  al proveïdor els fragments de les rutes autoritzades, tant l'original com
+  la final si hi ha redirecció. El correu només porta la lectura i el manifest,
+  no el dossier cru ni els originals. Un filtre de patrons no garanteix
+  anonimització. Vegeu [lliurament privat](lliurament-privat.md).
+  L’aprovació comprova l’empremta de la proposta revisada; la publicació efectiva
+  encara requereix revisar la versió i lliurar-la per la via habitual.
+- **Proves reals aïllades:** la cerca nativa de l’Ajuntament, a partir de
+  l’anunci de La Granada publicat el 17/12/2026, va recuperar l’acord municipal
+  de juliol de 2024, la primera pedra de novembre de 2025 i l’actualització de
+  setembre de 2026 sense introduir els antecedents com a URLs de llavor. També
+  es van extreure PDFs municipals reals. Una redacció d’IA sobre aquest dossier
+  va passar el validador i es va poder lliurar via SMTP TLS de loopback. A la
+  prova de lliurament reforçada es van rebre l’HTML i el manifest, sense traces
+  crues ni el dossier complet. Això no prova que la programació d’un compte real
+  tingui els secrets, permisos o proveïdor necessaris. No s’ha enviat res a
+  ningú ni s’ha modificat el número 00.
+- **Exemple nou per provar:** l’inventari municipal del [Can Diumer (p. 60 del
+  PDF)](https://www.cardedeu.cat/media/repository/mediambient/0212141209_ipvcjardinsprivatsenzonaurbanaiarbressingularsinclosos1999antic.pdf#page=60)
+  és una font per identificar l’element. En una prova real, l’índex va
+  recuperar la fitxa 9041 amb OCR a la pàgina 60, sense regles per a aquest
+  tema. No es va donar per confirmat automàticament ni el nom científic a partir
+  de l’OCR local ni que una actuació actual hagi rebut autorització o s’hagi
+  executat. Els avisos del mateix sector no demostren identitat.
+
+Fem servir els patrons de [CivicCast Brief](https://github.com/scottconverse/civiccast-brief)
+i [Plens.Barcelona](https://plens.barcelona/about/) com a referents, no com a
+dependències: cal conservar l’original, l’instrument de verificació i l’estat de
+les etapes, i separar el fragment verificat de la interpretació.
+
+**Abans d’activar-ho:** prova programada amb credencials i una bústia pròpies,
+lectura de D1 i cobertura local revisada, i revisió humana d’una edició. No
+s’ha acreditat una vinculació AP-7 concreta, no s’ha verificat una execució de
+gener a producció, ni s’ha configurat la selecció de proveïdor o la bústia del
+projecte en aquesta branca. La migració a un índex D1 persistent, l’export PDF
+automàtic, la cerca híbrida i l’extracció específica de tots els annexos de
+portals que no els ofereixen com a enllaços web no formen part d’aquesta versió.

@@ -19,7 +19,7 @@ concurrency:
 jobs:
   review:
     # Private credentials are used only by the reviewed default branch.
-    if: github.ref_name == github.event.repository.default_branch
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
@@ -46,10 +46,11 @@ jobs:
           echo "MONTH=$month" >> "$GITHUB_ENV"
           echo "PRIVATE_DIR=$RUNNER_TEMP/enclar-private/$month" >> "$GITHUB_ENV"
 
-      - name: Confirma la ruta privada abans de redactar
+      - name: Confirma la política aprovada i la ruta privada abans de redactar
         id: inbox
         if: github.event_name == 'schedule'
         env:
+          REVIEW_POLICY_APPROVED: ${{ vars.REVIEW_POLICY_APPROVED }}
           REVIEW_SMTP_HOST: ${{ secrets.REVIEW_SMTP_HOST }}
           REVIEW_SMTP_PORT: ${{ secrets.REVIEW_SMTP_PORT }}
           REVIEW_SMTP_USER: ${{ secrets.REVIEW_SMTP_USER }}
@@ -79,14 +80,24 @@ jobs:
       - name: Redacta i contrasta el número amb el dossier
         id: writer
         env:
+          REVIEW_POLICY_APPROVED: ${{ vars.REVIEW_POLICY_APPROVED }}
+          REVIEW_SOURCE_URLS: ${{ vars.REVIEW_SOURCE_URLS }}
           AI_PROVIDER: ${{ vars.AI_PROVIDER }}
           AI_MODEL: ${{ vars.AI_MODEL }}
           CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          AI_TOKEN: ${{ secrets.AI_TOKEN }}
+          GEMINI_API_KEY: ${{ vars.AI_PROVIDER == 'gemini' && secrets.GEMINI_API_KEY || '' }}
+          OPENROUTER_API_KEY: ${{ vars.AI_PROVIDER == 'openrouter' && secrets.OPENROUTER_API_KEY || '' }}
+          AI_TOKEN: ${{ vars.AI_PROVIDER == 'cloudflare' && secrets.AI_TOKEN || '' }}
         run: |
           umask 077
+          if [ "$REVIEW_POLICY_APPROVED" != "yes" ]; then
+            echo "::error::Falta l’aprovació de la política de fonts abans de contactar el proveïdor d’IA."
+            exit 1
+          fi
+          case "$AI_PROVIDER" in
+            gemini|openrouter|cloudflare) ;;
+            *) echo "::error::Selecciona explícitament un proveïdor d'IA autoritzat."; exit 1 ;;
+          esac
           if ! uv run --frozen python -m pipeline.evidence_writer "$PRIVATE_DIR/evidence.json" --out-dir "$PRIVATE_DIR/redaccio" >/dev/null 2>&1; then
             echo "::error::La redacció o la validació no ha acabat. No s'enviarà cap edició."
             exit 1
@@ -97,10 +108,11 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: uv run --frozen python -m pipeline.private_delivery prepare "$TOWN" "$MONTH" "$PRIVATE_DIR"
 
-      - name: Envia la lectura i les proves a la bústia privada configurada
+      - name: Envia només la lectura validada i el manifest a la bústia privada
         id: send
         if: github.event_name == 'schedule'
         env:
+          REVIEW_POLICY_APPROVED: ${{ vars.REVIEW_POLICY_APPROVED }}
           REVIEW_SMTP_HOST: ${{ secrets.REVIEW_SMTP_HOST }}
           REVIEW_SMTP_PORT: ${{ secrets.REVIEW_SMTP_PORT }}
           REVIEW_SMTP_USER: ${{ secrets.REVIEW_SMTP_USER }}
@@ -112,6 +124,7 @@ jobs:
       - name: Avisa en privat si ha fallat la preparació
         if: failure() && github.event_name == 'schedule' && steps.inbox.outcome == 'success' && (steps.evidence.outcome == 'failure' || steps.writer.outcome == 'failure')
         env:
+          REVIEW_POLICY_APPROVED: ${{ vars.REVIEW_POLICY_APPROVED }}
           REVIEW_SMTP_HOST: ${{ secrets.REVIEW_SMTP_HOST }}
           REVIEW_SMTP_PORT: ${{ secrets.REVIEW_SMTP_PORT }}
           REVIEW_SMTP_USER: ${{ secrets.REVIEW_SMTP_USER }}

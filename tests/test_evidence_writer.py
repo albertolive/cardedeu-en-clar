@@ -12,7 +12,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 from pipeline.evidence import Passage
-from pipeline.evidence_writer import encode, run, write_draft
+from pipeline.evidence_writer import (
+    allowed_source_rules,
+    encode,
+    run,
+    source_is_approved,
+    write_draft,
+)
 
 
 def src(path, published, title, words):
@@ -53,7 +59,8 @@ def dossier():
 
 def material(doc):
     doc["documents"] = [
-        {k: p[k] for k in ("url", "title", "published", "sha256")} for p in doc["evidence"]
+        {**{k: p[k] for k in ("url", "title", "published", "sha256")}, "effective_url": p["url"]}
+        for p in doc["evidence"]
     ]
     return encode(doc).encode()
 
@@ -80,10 +87,17 @@ def answer(doc):
     }
 
 
+def provider_env(doc, **overrides):
+    return {
+        "AI_PROVIDER": "gemini",
+        "GEMINI_API_KEY": "fictional-test-only",
+        "REVIEW_SOURCE_URLS": json.dumps([p["url"] for p in doc["evidence"]]),
+        **overrides,
+    }
+
+
 def generate(doc, payload):
-    return write_draft(
-        material(doc), env={"GEMINI_API_KEY": "fictional-test-only"}, caller=lambda *_: payload
-    )
+    return write_draft(material(doc), env=provider_env(doc), caller=lambda *_: payload)
 
 
 class TestWriter(unittest.TestCase):
@@ -145,7 +159,8 @@ class TestWriter(unittest.TestCase):
         material(doc)
         doc["documents"][0]["relation_date"] = "parent_date"
         self.assertEqual(
-            write_draft(encode(doc).encode(), env={})[0]["status"], "no_supported_claims"
+            write_draft(encode(doc).encode(), env=provider_env(doc))[0]["status"],
+            "no_supported_claims",
         )
 
     def test_distinct_unconfigured_transport_and_format_failure(self):
@@ -153,12 +168,20 @@ class TestWriter(unittest.TestCase):
 
         doc = dossier()
         raw = material(doc)
-        self.assertEqual(write_draft(raw, env={})[0]["status"], "model_unconfigured")
+        self.assertEqual(write_draft(raw, env={})[0]["status"], "source_policy_unconfigured")
+        self.assertEqual(
+            write_draft(raw, env=provider_env(doc, AI_PROVIDER=""))[0]["status"],
+            "model_unconfigured",
+        )
+        self.assertEqual(
+            write_draft(raw, env=provider_env(doc, GEMINI_API_KEY=""))[0]["status"],
+            "model_unconfigured",
+        )
 
         def broken(*_):
             raise httpx.ReadTimeout("do not serialize sensitive exception contents")
 
-        s, draft = write_draft(raw, env={"GEMINI_API_KEY": "fiction"}, caller=broken)
+        s, draft = write_draft(raw, env=provider_env(doc), caller=broken)
         self.assertEqual(s["status"], "model_failed")
         self.assertNotIn("sensitive", str(s))
         self.assertIsNone(draft)
@@ -169,7 +192,9 @@ class TestWriter(unittest.TestCase):
         for key, val in (("text", "Text substituït."), ("page", 4), ("citation", "file:///x")):
             d = copy.deepcopy(doc)
             d["evidence"][0][key] = val
-            self.assertEqual(write_draft(material(d), env={})[0]["status"], "evidence_invalid")
+            self.assertEqual(
+                write_draft(material(d), env=provider_env(d))[0]["status"], "evidence_invalid"
+            )
 
     def test_untrusted_private_fields_stay_out_of_prompt(self):
         doc = dossier()
@@ -184,8 +209,95 @@ class TestWriter(unittest.TestCase):
             self.assertNotIn(private["id"], prompt)
             return answer(doc)
 
-        s, _ = write_draft(material(doc), env={"GEMINI_API_KEY": "fiction"}, caller=inspect)
+        s, _ = write_draft(material(doc), env=provider_env(doc), caller=inspect)
         self.assertEqual(s["excluded"], {"privacy": 1})
+
+    def test_source_policy_rejects_bad_rules_and_limits_prefixes(self):
+        for url in (
+            "//www.cardedeu.cat/actualitat/",
+            "https://www.cardedeu.cat/",
+            "https://www.cardedeu.cat/actualitat/*",
+            "https://www.cardedeu.cat/actualitat/%2A",
+            "https://www.cardedeu.cat/actualitat/../",
+            "https://www.cardedeu.cat/actualitat/%2E%2e/",
+            "https://www.cardedeu.cat/actualitat/%252E/",
+            "https://www.cardedeu.cat/actualitat%2f/",
+            "https://www.cardedeu.cat/actualitat//",
+            "https://www.cardedeu.cat/actualitat/#section",
+            "https://www.cardedeu.cat.evil.example/actualitat/",
+            "https://www.cardedeu.cat@evil.example/actualitat/",
+        ):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                allowed_source_rules(json.dumps([url]))
+        for cfg in ("", "[]", "{}", "null", "[1]"):
+            with self.subTest(cfg=cfg), self.assertRaises(ValueError):
+                allowed_source_rules(cfg)
+        rules = allowed_source_rules(
+            '["https://www.cardedeu.cat/noticies/", "https://bop.diba.cat/acta?id=2"]'
+        )
+        self.assertTrue(source_is_approved("https://www.cardedeu.cat/noticies/Casa%20Gran", rules))
+        self.assertTrue(source_is_approved("https://bop.diba.cat/acta?id=2", rules))
+        for url in (
+            "https://www.cardedeu.cat/noticies-privades/a",
+            "https://cardedeu.cat/noticies/a",
+            "https://www.cardedeu.cat/noticies/a?ed=2",
+            "https://bop.diba.cat/acta?id=3",
+        ):
+            with self.subTest(url=url):
+                self.assertFalse(source_is_approved(url, rules))
+
+    def test_unapproved_or_redirected_sources_never_reach_provider(self):
+        doc = dossier()
+        # This is identifying even without any identifier pattern; only approval excludes it.
+        person = src(
+            "private", "2026-12-28", "C", "Personatge fictici: Marc Tipus viu al municipi."
+        )
+        doc["evidence"].append(person)
+        raw = material(doc)
+        urls = json.dumps([p["url"] for p in doc["evidence"][:2]])
+
+        def capture(_provider, _model, _system, prompt, _schema, **_kwargs):
+            self.assertNotIn(person["id"], prompt)
+            self.assertNotIn("Marc Tipus", prompt)
+            return answer(doc)
+
+        env = provider_env(doc, REVIEW_SOURCE_URLS=urls)
+        with patch("pipeline.llm._call_provider", side_effect=capture) as network:
+            status, draft = write_draft(raw, env=env)
+        network.assert_called_once()
+        self.assertEqual(status["excluded"], {"unapproved_source": 1})
+        self.assertEqual(draft["source_policy"], "operator_approved_routes_not_anonymization")
+
+        for url in ("https://www.cardedeu.cat/privat/noticia", None):
+            doc["documents"][0]["effective_url"] = url
+            doc["documents"][2]["effective_url"] = doc["documents"][0]["url"]
+            with patch("pipeline.llm._call_provider") as network:
+                status, _ = write_draft(encode(doc).encode(), env=env)
+            self.assertEqual(status["status"], "no_supported_claims")
+            network.assert_not_called()
+
+    def test_no_fallback_to_alternative_provider(self):
+        import httpx
+
+        doc = dossier()
+        raw = material(doc)
+        env = provider_env(
+            doc, AI_TOKEN="fixture", CF_ACCOUNT_ID="fixture", OPENROUTER_API_KEY="fixture"
+        )
+
+        def transport(provider, *_args, **_kwargs):
+            self.assertEqual(provider, "gemini")
+            raise httpx.ReadTimeout("fake")
+
+        with patch("pipeline.llm._call_provider", side_effect=transport) as network:
+            status, draft = write_draft(raw, env=env)
+        self.assertGreater(network.call_count, 0)
+        self.assertEqual(status["status"], "model_failed")
+        self.assertIsNone(draft)
+        with patch("pipeline.llm._call_provider") as network:
+            status, _ = write_draft(raw, env={**env, "AI_PROVIDER": "unknown"})
+        network.assert_not_called()
+        self.assertEqual(status["status"], "model_unconfigured")
 
     def test_private_cli_artifacts_and_exit_codes(self):
         with tempfile.TemporaryDirectory() as work:
@@ -196,7 +308,7 @@ class TestWriter(unittest.TestCase):
             out = folder / "redaccio"
             with (
                 patch("pipeline.llm._call_provider", return_value=answer(doc)),
-                patch.dict("os.environ", {"GEMINI_API_KEY": "fixture"}, clear=True),
+                patch.dict("os.environ", provider_env(doc), clear=True),
             ):
                 from pipeline.evidence_writer import main
 
@@ -223,7 +335,7 @@ class TestWriter(unittest.TestCase):
                 check=False,
                 capture_output=True,
                 text=True,
-                env={"PYTHONDONTWRITEBYTECODE": "1"},
+                env={"PYTHONDONTWRITEBYTECODE": "1", **provider_env(doc, GEMINI_API_KEY="")},
             )
             self.assertEqual(proc.stdout.strip(), "model_unconfigured")
             self.assertEqual(proc.returncode, 1)

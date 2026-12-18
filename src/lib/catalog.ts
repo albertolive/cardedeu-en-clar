@@ -70,6 +70,7 @@ const deadline = z.object({
   end: z.iso.date(),
   url,
   article: text,
+  actionable: z.boolean().optional(),
 });
 
 const novetat = z.object({
@@ -149,6 +150,7 @@ export interface CombinedDeadline {
   url: string;
   article: string | null;
   origin: 'editorial' | 'e-Tauler';
+  actionable?: boolean;
   section?: string;
 }
 

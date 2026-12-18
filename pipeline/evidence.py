@@ -11,6 +11,7 @@ import re
 import sqlite3
 import subprocess
 import tempfile
+import time
 import unicodedata
 from collections import Counter, deque
 from dataclasses import asdict, dataclass
@@ -26,6 +27,7 @@ from defusedxml.ElementTree import ParseError
 from pydantic import BaseModel, ConfigDict, Field
 
 from .collect import (
+    MAX_BYTES,
     Web,
     article_html,
     clean,
@@ -108,6 +110,32 @@ def official_url(raw, base="https://www.cardedeu.cat/"):
     if p.scheme != "https" or p.netloc not in HOSTS or "\\" in url:
         raise ValueError("URL fora de les fonts oficials admeses")
     return url
+
+
+class OfficialWeb(Web):
+    """Keep the original and final allowlisted URL for independent egress checks."""
+
+    def __init__(self):
+        super().__init__()
+        self.effective_urls = {}
+
+    def __call__(self, value):
+        url = official_url(value)
+        for _ in range(5):
+            time.sleep(0.25)
+            with self.client.stream("GET", url) as response:
+                if response.is_redirect:
+                    url = official_url(response.headers["location"], url)
+                    continue
+                response.raise_for_status()
+                result = bytearray()
+                for chunk in response.iter_bytes(65536):
+                    result.extend(chunk)
+                    if len(result) > MAX_BYTES:
+                        raise ValueError("Document de més de 25 MiB")
+                self.effective_urls[value] = url
+                return bytes(result)
+        raise ValueError("Massa redireccions")
 
 
 def search_url(query):
@@ -407,7 +435,7 @@ def collect_evidence(
     if not inputs:
         for v in snapshots:
             try:
-                prior[official_url(v["url"])] = v
+                prior.setdefault(official_url(v["url"]), v)
             except ValueError:
                 coverage.append({"issue": "ledger_url_not_allowlisted"})
         inputs = {url: v["published"] for url, v in prior.items()}
@@ -445,7 +473,9 @@ def collect_evidence(
         visited.add(url)
         try:
             raw = fetch(url)
+            effective = getattr(fetch, "effective_urls", {}).get(url, url)
             digest = hashlib.sha256(raw).hexdigest()
+            date_origin = "parent_date" if parent and pub else None
             if b"%PDF-" in raw[:1024]:
                 pages = []
                 title = label or urlsplit(url).path.rsplit("/", 1)[-1]
@@ -472,7 +502,19 @@ def collect_evidence(
                     raise ValueError("La resposta no era un PDF")
                 pages = []
                 title, prose = html_passages(raw, url)
-                pub = pub or published_html(raw)
+                live_pub = published_html(raw)
+                if pub and live_pub and pub != live_pub:
+                    coverage.append(
+                        {
+                            "url": url,
+                            "issue": "publication_date_conflict",
+                            "inventory_date": pub,
+                            "source_date": live_pub,
+                        }
+                    )
+                    pub, date_origin = None, "conflict"
+                else:
+                    pub = live_pub or pub
                 for part in prose:
                     if is_public(title) and is_public(part):
                         passages.append(Passage(url, title, captured, digest, part, published=pub))
@@ -491,12 +533,13 @@ def collect_evidence(
             documents.append(
                 {
                     "url": url,
+                    "effective_url": effective,
                     "title": title,
                     "published": pub,
                     "captured_at": captured,
                     "sha256": digest,
                     "parent": parent,
-                    "relation_date": "parent_date" if parent and pub else None,
+                    "relation_date": date_origin,
                     "daily_capture": (
                         {"seen": prior[url]["seen"], "digest": prior[url]["digest"]}
                         if url in prior
@@ -524,21 +567,10 @@ def collect_evidence(
             httpx.HTTPError,
         ) as err:
             coverage.append({"url": url, "issue": type(err).__name__})
-            if old := prior.get(url):
+            if url in prior:
+                # The daily database deliberately stores an excerpt, not the complete
+                # source. Never feed an unreadable or unverifiable excerpt to redaction.
                 coverage.append({"url": url, "issue": "ledger_excerpt_not_full_source"})
-                for part in chunks(old["excerpt"] or ""):
-                    if is_public(part):
-                        passages.append(
-                            Passage(
-                                url,
-                                old["title"],
-                                old["seen"],
-                                old["digest"],
-                                part,
-                                published=old["published"],
-                                method="ledger_excerpt",
-                            )
-                        )
     if queued:
         coverage.append({"issue": "document_limit", "remaining": len(queued)})
     return documents, passages, coverage
@@ -687,16 +719,35 @@ def retrieve(passages, dossiers, month, *, per_dossier=16):
     return list(dict.fromkeys(results)), missing
 
 
-def selected_passages(passages, dossiers, month):
-    keys, missing = retrieve(passages, dossiers, month)
+def selected_passages(
+    passages, dossiers, month, *, include_month=False, max_monthly_documents=40, coverage=None
+):
+    """Monthly coverage includes unique stories; dossier aliases only add context."""
+    indexed = {p.id: p for p in passages}
+    selected = {}
+    missing = []
+    if include_month or not dossiers:
+        monthly = {}
+        for p in passages:
+            if p.published and p.published.startswith(month):
+                monthly.setdefault(p.url, []).append(p)
+        if coverage is not None and len(monthly) > max_monthly_documents:
+            coverage.append(
+                {
+                    "issue": "monthly_editorial_budget",
+                    "remaining": len(monthly) - max_monthly_documents,
+                }
+            )
+        for i, group in enumerate(monthly.values()):
+            if i >= max_monthly_documents:
+                break
+            lead = next((p for p in group if len(p.text) >= 55), group[0])
+            selected[lead.id] = lead
     if dossiers:
-        by_id = {p.id: p for p in passages}
-        return [by_id[key] for key in keys], missing
-    by_url = {}
-    for p in passages:
-        if p.url in keys:
-            by_url.setdefault(p.url, p)
-    return list(by_url.values()), missing
+        keys, missing = retrieve(passages, dossiers, month)
+        for key in keys:
+            selected.setdefault(key, indexed[key])
+    return list(selected.values()), missing
 
 
 def verified_claims(suggested, passages):
@@ -833,13 +884,14 @@ def main(argv=None):
         parser.error("Mes invàlid: AAAA-MM")
     target = private_directory(args.output)
     captured = datetime.now(UTC).isoformat()
+    month_wide = not args.seed and not args.dossier
     snapshots, ledger_problems = [], []
     if not args.seed:
         try:
             snapshots, ledger_problems = load_inventory(args.town, args.month, args.ledger)
         except (ValueError, OSError, RuntimeError, KeyError, sqlite3.Error, httpx.HTTPError):
             ledger_problems = [{"issue": "daily_ledger_read_failed"}]
-    web = Web()
+    web = OfficialWeb()
     try:
         settings = config(args.town)
         docs, passages, coverage = collect_evidence(
@@ -853,7 +905,7 @@ def main(argv=None):
             language=args.ocr_language,
             snapshots=snapshots,
         )
-        if not args.seed and not args.dossier:
+        if month_wide:
             aliases = suggest_dossiers(docs, args.month)
             if aliases:
                 extras = collect_history(
@@ -866,16 +918,17 @@ def main(argv=None):
                     args.ocr_language,
                     docs,
                 )
-                docs.extend(extras[0])
-                passages.extend(extras[1])
+                known = {doc["url"] for doc in docs}
+                docs.extend(doc for doc in extras[0] if doc["url"] not in known)
+                passages.extend(p for p in extras[1] if p.url not in known)
                 coverage.extend(extras[2])
                 args.dossier = aliases
-            else:
-                coverage.append({"issue": "no_repeated_dossier_candidate"})
     finally:
         web.client.close()
     coverage.extend(ledger_problems)
-    selected, missing = selected_passages(passages, args.dossier, args.month)
+    selected, missing = selected_passages(
+        passages, args.dossier, args.month, include_month=month_wide, coverage=coverage
+    )
     for alias in missing:
         coverage.append({"issue": "dossier_without_exact_match", "dossier": alias})
     if not selected:
@@ -883,8 +936,6 @@ def main(argv=None):
     suggested = None
     if args.claims:
         suggested = SuggestedClaims.model_validate_json(args.claims.read_text())
-    elif selected:
-        coverage.append({"issue": "draft_not_requested"})
     preview = build_preview(
         args.town,
         args.month,
@@ -895,6 +946,7 @@ def main(argv=None):
         suggested=suggested,
     )
     preview["dossiers"] = args.dossier
+    preview["editorial_stage"] = "claim_review" if args.claims else "evidence_only"
     private_write(target / "evidence.json", json.dumps(preview, ensure_ascii=False, indent=2))
     private_write(target / "preview.html", render_preview(preview))
     print(

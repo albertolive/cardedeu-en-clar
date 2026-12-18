@@ -2,7 +2,6 @@
 
 import base64
 import hashlib
-import io
 import json
 import os
 import socketserver
@@ -12,7 +11,6 @@ import sys
 import tempfile
 import threading
 import unittest
-import zipfile
 from datetime import date
 from email import policy
 from email.parser import BytesParser
@@ -26,7 +24,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def fixture(d):
     (d / "redaccio").mkdir()
-    evidence = b'{"town":"cardedeu","month":"2026-12","status":"incomplete"}'
+    evidence = json.dumps(
+        {
+            "town": "cardedeu",
+            "month": "2026-12",
+            "status": "incomplete",
+            "documents": [{"title": "raw-only-secret", "telephone": "600 12 34 56"}],
+        }
+    ).encode()
+    (d / "preview.html").write_bytes(b"<p>raw-only-secret</p>")
     (d / "evidence.json").write_bytes(evidence)
     checksum = hashlib.sha256(evidence).hexdigest()
     edition = json.dumps({"status": "private_draft", "dossier_sha256": checksum}).encode()
@@ -116,6 +122,27 @@ class DeliveryTests(unittest.TestCase):
             (d / "redaccio" / "edition.html").unlink()
             self.assertNotEqual(self.cli("prepare", "cardedeu", "2026-12", d).returncode, 0)
 
+    def test_writer_source_policy_exclusions_downgrade_coverage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            fixture(d)
+            evidence = d / "evidence.json"
+            evidence.write_bytes(evidence.read_bytes().replace(b"incomplete", b"review_required"))
+            edition = d / "redaccio" / "edition.json"
+            status = d / "redaccio" / "writer-status.json"
+            altered_edition = json.loads(edition.read_bytes())
+            altered_status = json.loads(status.read_bytes())
+            h = hashlib.sha256(evidence.read_bytes()).hexdigest()
+            altered_edition["dossier_sha256"] = altered_status["dossier_sha256"] = h
+            edition.write_text(json.dumps(altered_edition))
+            altered_status["edition_sha256"] = hashlib.sha256(edition.read_bytes()).hexdigest()
+            self.assertNotIn("excluded", altered_status)
+            status.write_text(json.dumps(altered_status))
+            self.assertEqual(delivery.package(d, "cardedeu", "2026-12")[2], "review_required")
+            altered_status["excluded"] = {"unapproved_source": 1}
+            status.write_text(json.dumps(altered_status))
+            self.assertEqual(delivery.package(d, "cardedeu", "2026-12")[2], "incomplete")
+
     def test_actual_tls_authenticated_private_delivery(self):
         with (
             tempfile.TemporaryDirectory() as tmp,
@@ -156,6 +183,7 @@ class DeliveryTests(unittest.TestCase):
             env = dict(
                 os.environ,
                 SSL_CERT_FILE=str(crt),
+                REVIEW_POLICY_APPROVED="yes",
                 REVIEW_SMTP_HOST="127.0.0.1",
                 REVIEW_SMTP_PORT=str(server.server_address[1]),
                 REVIEW_SMTP_USER="test",
@@ -178,13 +206,37 @@ class DeliveryTests(unittest.TestCase):
                     server.envelope,
                     ["mail FROM:<from@example.test>", "rcpt TO:<reviewer@example.test>"],
                 )
-                read, zipped = list(msg.iter_attachments())
+                read, manifest = list(msg.iter_attachments())
                 self.assertEqual(read.get_payload(decode=True), html)
-                with zipfile.ZipFile(io.BytesIO(zipped.get_payload(decode=True))) as z:
-                    self.assertEqual(
-                        set(z.namelist()),
-                        {"evidence.json", "edition.html", "edition.json", "writer-status.json"},
-                    )
+                self.assertEqual(manifest.get_content_type(), "application/json")
+                meta = json.loads(manifest.get_payload(decode=True))
+                self.assertEqual(
+                    meta,
+                    {
+                        "town": "cardedeu",
+                        "month": "2026-12",
+                        "coverage": "incomplete",
+                        "status": "private_draft",
+                        "html_sha256": hashlib.sha256(html).hexdigest(),
+                        "dossier_sha256": hashlib.sha256(
+                            (d / "evidence.json").read_bytes()
+                        ).hexdigest(),
+                    },
+                )
+                for part in msg.walk():
+                    raw = part.get_payload(decode=True) or b""
+                    self.assertNotIn(b"raw-only-secret", raw)
+                    self.assertNotIn(b"600 12 34 56", raw)
+                blocked = self.cli(
+                    "prepare",
+                    "cardedeu",
+                    "2026-12",
+                    d,
+                    "--send",
+                    env=dict(env, REVIEW_POLICY_APPROVED=""),
+                )
+                self.assertNotEqual(blocked.returncode, 0)
+                self.assertEqual(len(server.messages), 1)
                 denied = self.cli(
                     "prepare",
                     "cardedeu",
