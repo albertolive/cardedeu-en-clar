@@ -18,6 +18,23 @@ const limit = compact ? 2 : Infinity;
 let visible = 0;
 ---
 
+{
+  !compact && (
+    <script is:inline>
+      if (new URLSearchParams(location.search).get('estat') === 'finalitzats') {
+        // The static fallback shows upcoming dates. Don't flash it on a past-dates link.
+        const root = document.documentElement;
+        root.setAttribute('data-date-archive-loading', '');
+        document.addEventListener(
+          'DOMContentLoaded',
+          () => root.removeAttribute('data-date-archive-loading'),
+          { once: true }
+        );
+      }
+    </script>
+  )
+}
+
 <div
   data-deadlines
   data-zone={town.timezone}
@@ -140,3 +157,9 @@ let visible = 0;
     setInterval(update, 60000);
   }
 </script>
+
+<style>
+  :global(html[data-date-archive-loading]) [data-deadlines][data-compact='false'] {
+    visibility: hidden;
+  }
+</style>

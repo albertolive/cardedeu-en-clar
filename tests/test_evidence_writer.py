@@ -29,14 +29,14 @@ from pipeline.evidence_writer import (
 )
 
 
-def src(path, published, title, words):
+def src(path, published, title, words, *, page=3):
     p = Passage(
         f"https://www.cardedeu.cat/{path}",
         title,
         "2026-12-29",
         hashlib.sha256(path.encode()).hexdigest(),
         words,
-        3,
+        page,
         published,
         "native",
     )
@@ -346,14 +346,24 @@ class TestWriter(unittest.TestCase):
         self.assertIsNone(draft)
         self.assertEqual(generate(doc, {"other": 1})[0]["status"], "validation_failed")
 
-    def test_dossier_and_page_cannot_be_substituted(self):
+    def test_dossier_text_and_citation_cannot_be_substituted(self):
         doc = dossier()
-        for key, val in (("text", "Text substituït."), ("page", 4), ("citation", "file:///x")):
+        for key, val in (("text", "Text substituït."), ("citation", "file:///x")):
             d = copy.deepcopy(doc)
             d["evidence"][0][key] = val
             self.assertEqual(
                 write_draft(material(d), env=provider_env(d))[0]["status"], "evidence_invalid"
             )
+
+    def test_page_and_citation_must_agree_even_with_a_recomputed_id(self):
+        doc = dossier()
+        original = doc["evidence"][0]
+        changed = src("a.pdf", original["published"], original["title"], original["text"], page=4)
+        self.assertNotEqual(changed["id"], original["id"])
+        doc["evidence"][0] = {**changed, "citation": original["citation"]}
+        state, draft = write_draft(material(doc), env=provider_env(doc))
+        self.assertEqual(state["status"], "evidence_invalid")
+        self.assertIsNone(draft)
 
     def test_final_redirect_aliases_are_not_independent_background(self):
         d = dossier()
