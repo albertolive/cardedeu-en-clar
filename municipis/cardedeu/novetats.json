@@ -1,6 +1,20 @@
 {
-  "updated": "2026-12-19T10:57:23+00:00",
+  "updated": "2026-12-20T11:00:08+00:00",
   "items": [
+    {
+      "id": "1ecfc142d2b3b77f",
+      "title": "Inaugurada l’Escola Bressol Municipal La Granada",
+      "source": "Ajuntament",
+      "sourceUrl": "https://www.cardedeu.cat/actualitat/noticies/inaugurada-lescola-bressol-municipal-la-granada.html",
+      "section": "Educació",
+      "topic": null,
+      "published": "2026-12-19",
+      "expires": null,
+      "kind": "noticia",
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/imatges/inauguraciobressolgranada/general_parlamentsW.jpg",
+      "imageAlt": "Escola Bressol Municipal La Granada"
+    },
     {
       "id": "753205bbf29d17ac",
       "title": "Bases inscripcions espai jove la paki 2n trimestre",
@@ -798,20 +812,6 @@
       "note": null,
       "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/Ajuntament_facana_2024.jpeg",
       "imageAlt": "Ple municipal ordinari el dijous 26 de novembre, 18 h"
-    },
-    {
-      "id": "3657833dbd24b74e",
-      "title": "L’encesa dels llums dona el tret de sortida al Nadal a Cardedeu",
-      "source": "Ajuntament",
-      "sourceUrl": "https://www.cardedeu.cat/actualitat/noticies/lencesa-dels-llums-dona-el-tret-de-sortida-al-nadal-a-cardedeu.html",
-      "section": "Cultura",
-      "topic": null,
-      "published": "2026-11-23",
-      "expires": null,
-      "kind": "noticia",
-      "note": null,
-      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/nadalego.png",
-      "imageAlt": "L’encesa dels llums dona el tret de sortida al Nadal a Cardedeu"
     },
     {
       "id": "92590db26e88beb0",
