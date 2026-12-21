@@ -1,6 +1,20 @@
 {
-  "updated": "2026-12-20T11:00:08+00:00",
+  "updated": "2026-12-21T13:11:36+00:00",
   "items": [
+    {
+      "id": "1c8bd594d8be91b7",
+      "title": "A Cardedeu, per Nadal, fem comerç local",
+      "source": "Ajuntament",
+      "sourceUrl": "https://www.cardedeu.cat/actualitat/noticies/a-cardedeu-per-nadal-fem-comerc-local.html",
+      "section": "Ocupació",
+      "topic": null,
+      "published": "2026-12-21",
+      "expires": null,
+      "kind": "noticia",
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/Fem_comerc_Local.png",
+      "imageAlt": "A Cardedeu, per Nadal, fem comerç local"
+    },
     {
       "id": "1ecfc142d2b3b77f",
       "title": "Inaugurada l’Escola Bressol Municipal La Granada",
@@ -58,6 +72,20 @@
       "imageAlt": "Torna la Fàbrica de Somnis: una experiència immersiva, familiar i solidària per preparar la visita dels Reis d’Orient"
     },
     {
+      "id": "4e98e289b8b24d76",
+      "title": "Ja es coneixen les propostes guanyadores dels Pressupostos Participatius Juvenils 2027",
+      "source": "Ajuntament",
+      "sourceUrl": "https://www.cardedeu.cat/actualitat/noticies/-ja-es-coneixen-les-propostes-guanyadores-dels-pressupostos-participatius-juvenils-2027.html",
+      "section": "Participació",
+      "topic": null,
+      "published": "2026-12-18",
+      "expires": null,
+      "kind": "noticia",
+      "note": null,
+      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/ppj27.jpeg",
+      "imageAlt": "Deliberació i votacions"
+    },
+    {
       "id": "18e482625fe2cd73",
       "title": "El Quiosc Lector: dos dies d’activitats familiars a Cardedeu per gaudir de la lectura",
       "source": "Ajuntament",
@@ -68,7 +96,7 @@
       "expires": null,
       "kind": "noticia",
       "note": null,
-      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/QUIOSC_LECTOR_CARTELL.png",
+      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/Quiosc_lector_corregit.png",
       "imageAlt": "El Quiosc Lector: dos dies d’activitats familiars a Cardedeu per gaudir de la lectura"
     },
     {
@@ -784,34 +812,6 @@
       "note": null,
       "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/obres.png",
       "imageAlt": "Tasques de condicionament al camí de Can Bordoi"
-    },
-    {
-      "id": "1832c8b24c2309f6",
-      "title": "Siluetes contra les violències masclistes en diferents equipaments municipals",
-      "source": "Ajuntament",
-      "sourceUrl": "https://www.cardedeu.cat/actualitat/noticies/siluetes-contra-les-violencies-masclistes-en-diferents-equipaments-municipals.html",
-      "section": "Cures",
-      "topic": null,
-      "published": "2026-11-23",
-      "expires": null,
-      "kind": "noticia",
-      "note": null,
-      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/siluetes.jpg",
-      "imageAlt": "Siluetes contra les violències masclistes en diferents equipaments municipals"
-    },
-    {
-      "id": "902755a1861d8361",
-      "title": "Ple municipal ordinari el dijous 26 de novembre, 18 h",
-      "source": "Ajuntament",
-      "sourceUrl": "https://www.cardedeu.cat/actualitat/noticies/ple-municipal-ordinari-el-dijous-26-de-novembre-18-h.html",
-      "section": "Participació",
-      "topic": null,
-      "published": "2026-11-23",
-      "expires": null,
-      "kind": "noticia",
-      "note": null,
-      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/Ajuntament_facana_2024.jpeg",
-      "imageAlt": "Ple municipal ordinari el dijous 26 de novembre, 18 h"
     },
     {
       "id": "92590db26e88beb0",
