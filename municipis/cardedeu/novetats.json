@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-23T12:29:03+00:00",
+  "updated": "2026-12-25T12:24:28+00:00",
   "items": [
     {
       "id": "aacd4b922e2c05ad",
@@ -798,34 +798,6 @@
       "note": "Matèria: Ordenances i reglaments. Exposició pública oficial fins al 4/1/2027.",
       "image": null,
       "imageAlt": null
-    },
-    {
-      "id": "751f3088116dde39",
-      "title": "Setze persones participen al curs de continguts per a xarxes socials, a La Mongia",
-      "source": "Ajuntament",
-      "sourceUrl": "https://www.cardedeu.cat/actualitat/noticies/setze-persones-participen-al-curs-de-continguts-per-a-xarxes-socials-a-la-mongia.html",
-      "section": "Administració",
-      "topic": null,
-      "published": "2026-12-01",
-      "expires": null,
-      "kind": "noticia",
-      "note": null,
-      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/Curs_Xaxes_Socials_.jpeg",
-      "imageAlt": "Setze persones participen al curs de continguts per a xarxes socials, a La Mongia"
-    },
-    {
-      "id": "b63a1a843b277e0a",
-      "title": "Cardedeu celebra la 31a Fira de Nadal i del Torró Artesà",
-      "source": "Ajuntament",
-      "sourceUrl": "https://www.cardedeu.cat/actualitat/noticies/cardedeu-celebra-la-31a-fira-de-nadal-i-del-torro-artesa-.html",
-      "section": "Cultura",
-      "topic": null,
-      "published": "2026-11-30",
-      "expires": null,
-      "kind": "noticia",
-      "note": null,
-      "image": "https://www.cardedeu.cat/media/repository/noticies/imatges/FiradeNadal_cartell_A3_2026_page-0001__1_.jpg",
-      "imageAlt": "Cardedeu celebra la 31a Fira de Nadal i del Torró Artesà"
     },
     {
       "id": "e4cf5200b7969a69",
