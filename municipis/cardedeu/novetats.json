@@ -1,6 +1,62 @@
 {
-  "updated": "2026-12-25T12:24:28+00:00",
+  "updated": "2026-12-28T14:31:03+00:00",
   "items": [
+    {
+      "id": "4872c797fcb9e714",
+      "title": "Pressupost i plantilla 2027",
+      "source": "e-Tauler",
+      "sourceUrl": "https://tauler.seu-e.cat/detall?idEns=804620002&idEdicte=ANU20261228103230",
+      "section": "Diners públics",
+      "topic": null,
+      "published": "2026-12-28",
+      "expires": "2027-01-19",
+      "kind": "edicte",
+      "note": "Matèria: Govern. Exposició pública oficial fins al 19/1/2027.",
+      "image": null,
+      "imageAlt": null
+    },
+    {
+      "id": "0f310c82761dcd25",
+      "title": "Modificació i aprovació definitiva ordenances fiscals 2027",
+      "source": "e-Tauler",
+      "sourceUrl": "https://tauler.seu-e.cat/detall?idEns=804620002&idEdicte=ANU20261228112628",
+      "section": "Cultura",
+      "topic": null,
+      "published": "2026-12-28",
+      "expires": "2027-01-19",
+      "kind": "edicte",
+      "note": "Exposició pública oficial fins al 19/1/2027.",
+      "image": null,
+      "imageAlt": null
+    },
+    {
+      "id": "bbbb0be307c77609",
+      "title": "Resolució de les al·legacions presentades i aprovació definitiva de les ordenances fiscals 2027, reguladores dels tributs municipals",
+      "source": "BOPB",
+      "sourceUrl": "https://bop.diba.cat/anunci/4033159/resolucio-de-les-al-legacions-presentades-i-aprovacio-definitiva-de-les-ordenances-fiscals-2027-reguladores-dels-tributs-municipals-ajuntament-de-cardedeu",
+      "section": "Administració",
+      "topic": null,
+      "published": "2026-12-24",
+      "expires": null,
+      "kind": "anunci",
+      "note": "Publicació oficial al Butlletí Oficial de la Província de Barcelona.",
+      "image": null,
+      "imageAlt": null
+    },
+    {
+      "id": "b533f73dd2619007",
+      "title": "Aprovació inicial del Pressupost general de la corporació i de la Plantilla de personal corresponents a l’any 2027",
+      "source": "BOPB",
+      "sourceUrl": "https://bop.diba.cat/anunci/4033008/aprovacio-inicial-del-pressupost-general-de-la-corporacio-i-de-la-plantilla-de-personal-corresponents-a-l-any-2027-ajuntament-de-cardedeu",
+      "section": "Diners públics",
+      "topic": null,
+      "published": "2026-12-24",
+      "expires": null,
+      "kind": "anunci",
+      "note": "Publicació oficial al Butlletí Oficial de la Província de Barcelona.",
+      "image": null,
+      "imageAlt": null
+    },
     {
       "id": "aacd4b922e2c05ad",
       "title": "BOPB 23-12-2026 - anunci aprovació modificació de l’oferta pública d’ocupació de l’ajuntament de Cardedeu per al 2026",
@@ -756,34 +812,6 @@
       "note": null,
       "image": "https://www.cardedeu.cat/media/repository/imatges/Cant_Sibil.la_2026_w.jpg",
       "imageAlt": "Cant de la Sibil·la 2026"
-    },
-    {
-      "id": "8c5c67776d8039bc",
-      "title": "Aprovació inicial de la modificació pressupostària núm. 13/2026, suplement de crèdit, en el pressupost general de l’any 2026",
-      "source": "BOPB",
-      "sourceUrl": "https://bop.diba.cat/anunci/4023327/aprovacio-inicial-de-la-modificacio-pressupostaria-num-13-2026-suplement-de-credit-en-el-pressupost-general-de-l-any-2026-ajuntament-de-cardedeu",
-      "section": "Diners públics",
-      "topic": null,
-      "published": "2026-12-02",
-      "expires": null,
-      "kind": "anunci",
-      "note": "Publicació oficial al Butlletí Oficial de la Província de Barcelona.",
-      "image": null,
-      "imageAlt": null
-    },
-    {
-      "id": "a2598520b6d8aaf8",
-      "title": "Aprovació inicial de la modificació pressupostària núm. 12/2026, suplement de crèdit en el pressupost general de l’any 2026",
-      "source": "BOPB",
-      "sourceUrl": "https://bop.diba.cat/anunci/4023324/aprovacio-inicial-de-la-modificacio-pressupostaria-num-12-2026-suplement-de-credit-en-el-pressupost-general-de-l-any-2026-ajuntament-de-cardedeu",
-      "section": "Diners públics",
-      "topic": null,
-      "published": "2026-12-02",
-      "expires": null,
-      "kind": "anunci",
-      "note": "Publicació oficial al Butlletí Oficial de la Província de Barcelona.",
-      "image": null,
-      "imageAlt": null
     },
     {
       "id": "5211e1fdc422be9f",
