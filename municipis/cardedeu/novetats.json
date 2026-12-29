@@ -1,6 +1,34 @@
 {
-  "updated": "2026-12-28T14:31:03+00:00",
+  "updated": "2026-12-29T13:41:55+00:00",
   "items": [
+    {
+      "id": "7aa8fd71df395f40",
+      "title": "Aprovació de l’oferta d’ocupació pública de reposició de C10 Serveis i Manteniments, SL, per a l’any 2026",
+      "source": "BOPB",
+      "sourceUrl": "https://bop.diba.cat/anunci/4032510/aprovacio-de-l-oferta-d-ocupacio-publica-de-reposicio-de-c10-serveis-i-manteniments-sl-per-a-l-any-2026-ajuntament-de-cardedeu-c10-serveis-i-manteniments-sl",
+      "section": "Administració",
+      "topic": null,
+      "published": "2026-12-29",
+      "expires": null,
+      "kind": "anunci",
+      "note": "Publicació oficial al Butlletí Oficial de la Província de Barcelona.",
+      "image": null,
+      "imageAlt": null
+    },
+    {
+      "id": "e6da93058534764e",
+      "title": "Aprovació de l’instrument plurianual justificatiu de la taxa específica (LPGE 2023) de C10 Serveis i Manteniments, SL, per a l’any 2026",
+      "source": "BOPB",
+      "sourceUrl": "https://bop.diba.cat/anunci/4032491/aprovacio-de-l-instrument-plurianual-justificatiu-de-la-taxa-especifica-lpge-2023-de-c10-serveis-i-manteniments-sl-per-a-l-any-2026-ajuntament-de-cardedeu-c10-serveis-i-manteniments-sl",
+      "section": "Administració",
+      "topic": null,
+      "published": "2026-12-29",
+      "expires": null,
+      "kind": "anunci",
+      "note": "Publicació oficial al Butlletí Oficial de la Província de Barcelona.",
+      "image": null,
+      "imageAlt": null
+    },
     {
       "id": "4872c797fcb9e714",
       "title": "Pressupost i plantilla 2027",
@@ -786,34 +814,6 @@
       "imageAlt": null
     },
     {
-      "id": "1d2b6060716c14c4",
-      "title": "Més arbres a carrers i places de Cardedeu",
-      "source": "Ajuntament",
-      "sourceUrl": "https://www.cardedeu.cat/actualitat/noticies/mes-arbres-a-carrers-i-places-de-cardedeu.html",
-      "section": "Medi ambient",
-      "topic": "Arbres i rieres",
-      "published": "2026-12-03",
-      "expires": null,
-      "kind": "noticia",
-      "note": null,
-      "image": "https://www.cardedeu.cat/media/repository/imatges/plantacio_arbrat_1.jpeg",
-      "imageAlt": "Més arbres a carrers i places de Cardedeu"
-    },
-    {
-      "id": "1531614248ee5f19",
-      "title": "El Cant de la Sibil·la es consolida a Cardedeu amb una doble funció el 23 de desembre",
-      "source": "Ajuntament",
-      "sourceUrl": "https://www.cardedeu.cat/actualitat/noticies/el-cant-de-la-sibilla-es-consolida-a-cardedeu-amb-una-doble-funcio-el-23-de-desembre.html",
-      "section": "Cultura",
-      "topic": "Agenda cultural",
-      "published": "2026-12-03",
-      "expires": null,
-      "kind": "noticia",
-      "note": null,
-      "image": "https://www.cardedeu.cat/media/repository/imatges/Cant_Sibil.la_2026_w.jpg",
-      "imageAlt": "Cant de la Sibil·la 2026"
-    },
-    {
       "id": "5211e1fdc422be9f",
       "title": "Consulta reglament i comissió de seguiment i millora del GIM10",
       "source": "e-Tauler",
@@ -852,20 +852,6 @@
       "expires": "2027-01-17",
       "kind": "edicte",
       "note": "Matèria: Contractació pública. Exposició pública oficial fins al 17/1/2027.",
-      "image": null,
-      "imageAlt": null
-    },
-    {
-      "id": "cc7dd4deaead332e",
-      "title": "Aprovació inicial de l’ordenança no fiscal reguladora de la prestació patrimonial de caràcter públic no tributari pel servei de clavegueram",
-      "source": "e-Tauler",
-      "sourceUrl": "https://tauler.seu-e.cat/detall?idEns=804620002&idEdicte=ANU20261112090349",
-      "section": "Ordenances",
-      "topic": null,
-      "published": "2026-11-13",
-      "expires": "2026-12-28",
-      "kind": "edicte",
-      "note": "Matèria: Ordenances i reglaments. Exposició pública oficial fins al 28/12/2026.",
       "image": null,
       "imageAlt": null
     }
