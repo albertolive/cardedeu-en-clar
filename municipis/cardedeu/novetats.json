@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-29T13:41:55+00:00",
+  "updated": "2027-01-01T13:49:04+00:00",
   "items": [
     {
       "id": "7aa8fd71df395f40",
@@ -824,20 +824,6 @@
       "expires": "2027-01-04",
       "kind": "edicte",
       "note": "Matèria: Ordenances i reglaments. Exposició pública oficial fins al 4/1/2027.",
-      "image": null,
-      "imageAlt": null
-    },
-    {
-      "id": "e4cf5200b7969a69",
-      "title": "Anunci Decret nomenament regidores i regidors de barris",
-      "source": "e-Tauler",
-      "sourceUrl": "https://tauler.seu-e.cat/detall?idEns=804620002&idEdicte=ANU20261127021956",
-      "section": "Participació",
-      "topic": null,
-      "published": "2026-11-27",
-      "expires": "2026-12-31",
-      "kind": "edicte",
-      "note": "Matèria: Govern. Exposició pública oficial fins al 31/12/2026.",
       "image": null,
       "imageAlt": null
     },
